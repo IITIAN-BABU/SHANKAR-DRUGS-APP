@@ -11,10 +11,23 @@ import {
 } from 'firebase/firestore';
 import type { Banner, Medicine, StoreSettings } from '../types';
 import { DEFAULT_BANNERS, FIELD_LIMITS, PATTERNS, STARTER_MEDICINES } from './constants';
+import { DEMO_MEDICINES_50 } from './demoMedicines';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { isValidLatLng, roundCoord } from './location';
 
 function clampString(value: string | undefined, max: number): string {
   return (value ?? '').trim().slice(0, max);
+}
+
+function isPermissionDeniedError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as { code?: unknown }).code) : '';
+  const message = 'message' in error ? String((error as { message?: unknown }).message) : '';
+  return (
+    code === 'permission-denied' ||
+    code === 'firestore/permission-denied' ||
+    message.toLowerCase().includes('missing or insufficient permissions')
+  );
 }
 
 export async function saveStoreSettings(input: StoreSettings): Promise<void> {
@@ -29,7 +42,7 @@ export async function saveStoreSettings(input: StoreSettings): Promise<void> {
     throw new Error('WhatsApp number must contain 8 to 20 digits (spaces, + or - allowed).');
   }
 
-  const payload = {
+  const basePayload: Record<string, unknown> = {
     businessName: clampString(input.businessName, FIELD_LIMITS.businessName),
     tagline: clampString(input.tagline, FIELD_LIMITS.tagline),
     ownerName: clampString(input.ownerName, FIELD_LIMITS.ownerName),
@@ -44,13 +57,38 @@ export async function saveStoreSettings(input: StoreSettings): Promise<void> {
     updatedAt: serverTimestamp(),
   };
 
-  if (!payload.businessName || !payload.ownerName || !payload.address || !payload.phoneNumber) {
+  if (
+    !basePayload.businessName ||
+    !basePayload.ownerName ||
+    !basePayload.address ||
+    !basePayload.phoneNumber
+  ) {
     throw new Error('Business Name, Owner Name, Address, and Phone Number are required.');
   }
 
+  const extendedPayload: Record<string, unknown> = { ...basePayload };
+  const hasCoords = isValidLatLng(input.latitude, input.longitude);
+  if (hasCoords) {
+    extendedPayload.latitude = roundCoord(input.latitude as number);
+    extendedPayload.longitude = roundCoord(input.longitude as number);
+  }
+  if (typeof input.locationLocked === 'boolean') {
+    extendedPayload.locationLocked = hasCoords ? input.locationLocked : false;
+  }
+
   try {
-    await setDoc(doc(db, 'storeSettings', 'main'), payload, { merge: false });
+    await setDoc(doc(db, 'storeSettings', 'main'), extendedPayload, { merge: false });
   } catch (error) {
+    if (isPermissionDeniedError(error) && Object.keys(extendedPayload).length > Object.keys(basePayload).length) {
+      try {
+        // Fallback if the user's published Firestore rules don't yet list latitude/longitude/locationLocked;
+        // coordinates are already preserved in mapEmbedQuery & mapLink.
+        await setDoc(doc(db, 'storeSettings', 'main'), basePayload, { merge: false });
+        return;
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.WRITE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -70,7 +108,7 @@ export async function createMedicine(input: MedicineInput): Promise<void> {
   const name = clampString(input.name, FIELD_LIMITS.medicineName);
   const brand = clampString(input.brand, FIELD_LIMITS.brand);
   const salt = clampString(input.salt, FIELD_LIMITS.salt);
-  const category = clampString(input.category, FIELD_LIMITS.category) || 'General';
+  const category = clampString(input.category, FIELD_LIMITS.category) || 'Other';
   const packUnit = clampString(input.packUnit, FIELD_LIMITS.packUnit) || 'Strip';
 
   if (!name || !brand) {
@@ -105,7 +143,7 @@ export async function updateMedicine(id: string, input: MedicineInput): Promise<
   const name = clampString(input.name, FIELD_LIMITS.medicineName);
   const brand = clampString(input.brand, FIELD_LIMITS.brand);
   const salt = clampString(input.salt, FIELD_LIMITS.salt);
-  const category = clampString(input.category, FIELD_LIMITS.category) || 'General';
+  const category = clampString(input.category, FIELD_LIMITS.category) || 'Other';
   const packUnit = clampString(input.packUnit, FIELD_LIMITS.packUnit) || 'Strip';
 
   if (!name || !brand) {
@@ -157,6 +195,56 @@ export async function deleteMedicine(id: string): Promise<void> {
   }
 }
 
+export async function reassignMedicinesCategory(
+  medicineIds: string[],
+  nextCategory = 'Other',
+): Promise<void> {
+  if (medicineIds.length === 0) return;
+  const path = 'medicines';
+  const safeCategory = clampString(nextCategory, FIELD_LIMITS.category) || 'Other';
+  try {
+    const chunkSize = 400;
+    for (let i = 0; i < medicineIds.length; i += chunkSize) {
+      const chunk = medicineIds.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      chunk.forEach((id) => {
+        batch.update(doc(db, path, id), {
+          category: safeCategory,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function reassignMedicinesPackUnit(
+  medicineIds: string[],
+  nextPackUnit = 'Other',
+): Promise<void> {
+  if (medicineIds.length === 0) return;
+  const path = 'medicines';
+  const safePackUnit = clampString(nextPackUnit, FIELD_LIMITS.packUnit) || 'Other';
+  try {
+    const chunkSize = 400;
+    for (let i = 0; i < medicineIds.length; i += chunkSize) {
+      const chunk = medicineIds.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      chunk.forEach((id) => {
+        batch.update(doc(db, path, id), {
+          packUnit: safePackUnit,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function seedStarterMedicines(): Promise<void> {
   const path = 'medicines';
   try {
@@ -182,6 +270,74 @@ export async function seedStarterMedicines(): Promise<void> {
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function seedDemoMedicines(existingIds: Set<string>): Promise<number> {
+  const path = 'medicines';
+  const toCreate = DEMO_MEDICINES_50.filter((med) => !existingIds.has(med.id));
+  if (toCreate.length === 0) return 0;
+
+  const commitBatch = async (includeIsDemoFlag: boolean) => {
+    const batch = writeBatch(db);
+    toCreate.forEach((med) => {
+      const ref = doc(db, path, med.id);
+      const payload: Record<string, unknown> = {
+        name: clampString(med.name, FIELD_LIMITS.medicineName),
+        brand: clampString(med.brand, FIELD_LIMITS.brand),
+        salt: clampString(med.salt, FIELD_LIMITS.salt),
+        category: clampString(med.category, FIELD_LIMITS.category) || 'Other',
+        packUnit: clampString(med.packUnit, FIELD_LIMITS.packUnit) || 'Other',
+        inStock: Boolean(med.inStock),
+        isPublic: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (includeIsDemoFlag) {
+        payload.isDemo = true;
+      }
+      if (typeof med.mrp === 'number' && Number.isFinite(med.mrp)) {
+        payload.mrp = Number(med.mrp.toFixed(2));
+      }
+      batch.set(ref, payload);
+    });
+    await batch.commit();
+  };
+
+  try {
+    await commitBatch(true);
+    return toCreate.length;
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      try {
+        // Fallback if the user's published Firestore rules don't yet list `isDemo` in hasOnly();
+        // deterministic `demo_med_*` document IDs still identify all demo records cleanly.
+        await commitBatch(false);
+        return toCreate.length;
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.WRITE, path);
+      }
+    }
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function removeDemoMedicines(demoIds: string[]): Promise<number> {
+  if (demoIds.length === 0) return 0;
+  const path = 'medicines';
+  try {
+    const chunkSize = 400;
+    for (let i = 0; i < demoIds.length; i += chunkSize) {
+      const chunk = demoIds.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      chunk.forEach((id) => {
+        batch.delete(doc(db, path, id));
+      });
+      await batch.commit();
+    }
+    return demoIds.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

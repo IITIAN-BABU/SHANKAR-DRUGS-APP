@@ -1,9 +1,30 @@
-import { AlertCircle, CheckCircle2, Save } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Crosshair,
+  ExternalLink,
+  Loader2,
+  Lock,
+  MapPin,
+  Move,
+  Save,
+  Unlock,
+} from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { StoreSettings } from '../../types';
 import { FIELD_LIMITS } from '../../lib/constants';
+import {
+  buildCoordQuery,
+  buildGoogleMapsDirectionsUrl,
+  formatCoordinates,
+  isValidLatLng,
+  parseLatLngFromText,
+  resolveStoreCoordinates,
+  roundCoord,
+} from '../../lib/location';
 import { saveStoreSettings } from '../../lib/storeService';
 import { sanitizeWhatsappDigits } from '../../lib/whatsapp';
+import { StoreMapView } from '../StoreMapView';
 
 interface StoreSettingsManagerProps {
   settings: StoreSettings;
@@ -11,14 +32,242 @@ interface StoreSettingsManagerProps {
 
 export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
   const [form, setForm] = useState<StoreSettings>(settings);
+  const [latInput, setLatInput] = useState('');
+  const [lngInput, setLngInput] = useState('');
+  const [panSignal, setPanSignal] = useState(0);
+
+  const [fetchingLocation, setFetchingLocation] = useState(false);
+  const [gpsAccuracyMeters, setGpsAccuracyMeters] = useState<number | null>(null);
+  const [locationNotice, setLocationNotice] = useState<{
+    type: 'success' | 'error' | 'info';
+    text: string;
+  } | null>(null);
+
+  const [lockingLocation, setLockingLocation] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
   );
 
+  // Sync local form and coordinate inputs whenever live Firestore settings update
   useEffect(() => {
-    setForm(settings);
+    const resolved = resolveStoreCoordinates(settings);
+    setForm({
+      ...settings,
+      latitude: resolved ? resolved.lat : settings.latitude ?? null,
+      longitude: resolved ? resolved.lng : settings.longitude ?? null,
+      locationLocked: resolved ? resolved.locked : Boolean(settings.locationLocked),
+    });
+    setLatInput(resolved ? resolved.lat.toFixed(6) : '');
+    setLngInput(resolved ? resolved.lng.toFixed(6) : '');
   }, [settings]);
+
+  const hasValidCoords = isValidLatLng(form.latitude, form.longitude);
+  const isLocked = Boolean(form.locationLocked && hasValidCoords);
+  const activeLat = hasValidCoords ? (form.latitude as number) : null;
+  const activeLng = hasValidCoords ? (form.longitude as number) : null;
+
+  const applyCoordinates = (
+    nextLat: number,
+    nextLng: number,
+    options?: { pan?: boolean; unlock?: boolean },
+  ) => {
+    const roundedLat = roundCoord(nextLat);
+    const roundedLng = roundCoord(nextLng);
+    setLatInput(roundedLat.toFixed(6));
+    setLngInput(roundedLng.toFixed(6));
+    setForm((prev) => ({
+      ...prev,
+      latitude: roundedLat,
+      longitude: roundedLng,
+      mapEmbedQuery: buildCoordQuery(roundedLat, roundedLng),
+      mapLink: buildGoogleMapsDirectionsUrl(roundedLat, roundedLng),
+      locationLocked: options?.unlock ? false : prev.locationLocked,
+    }));
+    if (options?.pan) {
+      setPanSignal((n) => n + 1);
+    }
+  };
+
+  const handleFetchLiveLocation = () => {
+    setLocationNotice(null);
+    setFeedback(null);
+
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      setLocationNotice({
+        type: 'error',
+        text: 'Live GPS location is not supported in this browser. / इस ब्राउज़र में लाइव लोकेशन सपोर्ट नहीं है। Please enter latitude & longitude or paste a Google Maps link below.',
+      });
+      return;
+    }
+
+    setFetchingLocation(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude, accuracy } = position.coords;
+        applyCoordinates(latitude, longitude, { pan: true, unlock: true });
+        setGpsAccuracyMeters(
+          typeof accuracy === 'number' && Number.isFinite(accuracy) ? Math.round(accuracy) : null,
+        );
+        setFetchingLocation(false);
+        setLocationNotice({
+          type: 'info',
+          text: 'Live GPS spot fetched! Verify the pin on the map (drag or tap to fine-tune if needed), then click "Lock Location" to save it to Cloud Firestore. / लाइव लोकेशन मिल गई है — पिन जाँचें और "Lock Location" दबाएँ।',
+        });
+      },
+      (error) => {
+        setFetchingLocation(false);
+        if (error.code === error.PERMISSION_DENIED) {
+          setLocationNotice({
+            type: 'error',
+            text: 'Location permission denied. / लोकेशन की अनुमति बंद है। Please enable Location access in your browser/phone settings and tap "Fetch Live Location" again, or enter coordinates manually below.',
+          });
+        } else if (error.code === error.POSITION_UNAVAILABLE) {
+          setLocationNotice({
+            type: 'error',
+            text: 'Could not detect GPS location right now. / अभी GPS सिग्नल नहीं मिल पा रहा है। Please turn ON Location/GPS on your device near the store entrance and try again.',
+          });
+        } else if (error.code === error.TIMEOUT) {
+          setLocationNotice({
+            type: 'error',
+            text: 'Location request timed out. / लोकेशन मिलने में समय लग रहा है। Please make sure phone GPS is ON and try again.',
+          });
+        } else {
+          setLocationNotice({
+            type: 'error',
+            text: 'Unable to fetch live location right now. / अभी लाइव लोकेशन नहीं मिल सकी। You can try again or enter coordinates manually below.',
+          });
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 0,
+      },
+    );
+  };
+
+  const handleManualLatChange = (value: string) => {
+    setLatInput(value);
+    const parsedLat = Number(value);
+    const parsedLng = Number(lngInput);
+    if (value.trim() !== '' && lngInput.trim() !== '' && isValidLatLng(parsedLat, parsedLng)) {
+      setForm((prev) => ({
+        ...prev,
+        latitude: roundCoord(parsedLat),
+        longitude: roundCoord(parsedLng),
+        mapEmbedQuery: buildCoordQuery(parsedLat, parsedLng),
+        mapLink: buildGoogleMapsDirectionsUrl(parsedLat, parsedLng),
+        locationLocked: false,
+      }));
+      setPanSignal((n) => n + 1);
+    } else if (value.trim() === '') {
+      setForm((prev) => ({ ...prev, latitude: null, locationLocked: false }));
+    }
+  };
+
+  const handleManualLngChange = (value: string) => {
+    setLngInput(value);
+    const parsedLat = Number(latInput);
+    const parsedLng = Number(value);
+    if (latInput.trim() !== '' && value.trim() !== '' && isValidLatLng(parsedLat, parsedLng)) {
+      setForm((prev) => ({
+        ...prev,
+        latitude: roundCoord(parsedLat),
+        longitude: roundCoord(parsedLng),
+        mapEmbedQuery: buildCoordQuery(parsedLat, parsedLng),
+        mapLink: buildGoogleMapsDirectionsUrl(parsedLat, parsedLng),
+        locationLocked: false,
+      }));
+      setPanSignal((n) => n + 1);
+    } else if (value.trim() === '') {
+      setForm((prev) => ({ ...prev, longitude: null, locationLocked: false }));
+    }
+  };
+
+  const handleMapLinkChange = (value: string) => {
+    const extracted = parseLatLngFromText(value);
+    if (extracted) {
+      setLatInput(extracted.lat.toFixed(6));
+      setLngInput(extracted.lng.toFixed(6));
+      setForm((prev) => ({
+        ...prev,
+        mapLink: value,
+        mapEmbedQuery: buildCoordQuery(extracted.lat, extracted.lng),
+        latitude: extracted.lat,
+        longitude: extracted.lng,
+        locationLocked: false,
+      }));
+      setPanSignal((n) => n + 1);
+    } else {
+      setForm((prev) => ({ ...prev, mapLink: value }));
+    }
+  };
+
+  const handleMapQueryChange = (value: string) => {
+    const extracted = parseLatLngFromText(value);
+    if (extracted) {
+      setLatInput(extracted.lat.toFixed(6));
+      setLngInput(extracted.lng.toFixed(6));
+      setForm((prev) => ({
+        ...prev,
+        mapEmbedQuery: value,
+        latitude: extracted.lat,
+        longitude: extracted.lng,
+        locationLocked: false,
+      }));
+      setPanSignal((n) => n + 1);
+    } else {
+      setForm((prev) => ({ ...prev, mapEmbedQuery: value }));
+    }
+  };
+
+  const handleLockLocation = async () => {
+    setLocationNotice(null);
+    setFeedback(null);
+
+    if (!hasValidCoords || activeLat === null || activeLng === null) {
+      setLocationNotice({
+        type: 'error',
+        text: 'Please tap "Fetch Live Location" or enter valid Latitude & Longitude first before locking. / लोकेशन लॉक करने से पहले "Fetch Live Location" दबाएँ या Latitude/Longitude दर्ज करें।',
+      });
+      return;
+    }
+
+    const lockedPayload: StoreSettings = {
+      ...form,
+      latitude: roundCoord(activeLat),
+      longitude: roundCoord(activeLng),
+      mapEmbedQuery: buildCoordQuery(activeLat, activeLng),
+      mapLink: form.mapLink?.trim() || buildGoogleMapsDirectionsUrl(activeLat, activeLng),
+      locationLocked: true,
+    };
+
+    setLockingLocation(true);
+    try {
+      await saveStoreSettings(lockedPayload);
+      setForm(lockedPayload);
+      setLocationNotice({
+        type: 'success',
+        text: `Location locked & saved (${formatCoordinates(activeLat, activeLng)})! Customers now see this exact pinned map and directions link.`,
+      });
+    } catch (err) {
+      setLocationNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to lock store location.',
+      });
+    } finally {
+      setLockingLocation(false);
+    }
+  };
+
+  const handleUnlockLocation = () => {
+    setForm((prev) => ({ ...prev, locationLocked: false }));
+    setLocationNotice({
+      type: 'info',
+      text: 'Location unlocked for adjustment. Drag the map pin, tap a new spot, or tap "Fetch Live Location", then click "Lock Location" to save.',
+    });
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -41,6 +290,12 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
   };
 
   const whatsappPreviewDigits = sanitizeWhatsappDigits(form.whatsappNumber);
+  const fallbackAddressQuery = `${form.address}, ${form.pinCode}`.trim() || 'Patahi, Motihari, Bihar 845457';
+  const directionsPreviewUrl =
+    form.mapLink?.trim() ||
+    (hasValidCoords && activeLat !== null && activeLng !== null
+      ? buildGoogleMapsDirectionsUrl(activeLat, activeLng)
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fallbackAddressQuery)}`);
 
   return (
     <form
@@ -51,7 +306,7 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
         <h2 className="text-base font-bold text-slate-900">Store & Owner Settings</h2>
         <p className="text-xs text-slate-500 mt-1">
           Update the Business Name, Owner Name, Address, PIN, Phone, WhatsApp Order Number, and
-          Google Maps link shown on the storefront.
+          locked GPS store location shown on the storefront.
         </p>
       </div>
 
@@ -211,34 +466,262 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
           </p>
         </div>
 
-        <div>
-          <label htmlFor="set-map-link" className="block text-xs font-medium text-slate-700 mb-1">
-            Google Maps Directions Link
-          </label>
-          <input
-            id="set-map-link"
-            type="url"
-            maxLength={FIELD_LIMITS.mapLink}
-            value={form.mapLink}
-            onChange={(e) => setForm((f) => ({ ...f, mapLink: e.target.value }))}
-            placeholder="https://maps.google.com/..."
-            className="w-full h-10 px-3 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
-          />
-        </div>
+        {/* Dedicated Store GPS Pin & Location Lock Panel */}
+        <div className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h3 className="text-sm font-bold text-slate-900 inline-flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-teal-700 shrink-0" aria-hidden="true" />
+                  Store Map Location & GPS Pin
+                </h3>
+                {isLocked ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 bg-emerald-100/90 border border-emerald-200 rounded-md">
+                    <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    Location Locked
+                  </span>
+                ) : hasValidCoords ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold text-amber-900 bg-amber-100 border border-amber-200 rounded-md">
+                    <Unlock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    Unlocked — Ready to Lock
+                  </span>
+                ) : null}
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Stand at {form.businessName || 'your store'}, tap{' '}
+                <span className="font-semibold text-slate-800">Fetch Live Location</span>, adjust
+                the pin if needed, and click{' '}
+                <span className="font-semibold text-slate-800">Lock Location</span> so buyers
+                always get accurate Google Maps directions.
+              </p>
+            </div>
 
-        <div>
-          <label htmlFor="set-map-query" className="block text-xs font-medium text-slate-700 mb-1">
-            Embedded Map Location Query
-          </label>
-          <input
-            id="set-map-query"
-            type="text"
-            maxLength={FIELD_LIMITS.mapEmbedQuery}
-            value={form.mapEmbedQuery}
-            onChange={(e) => setForm((f) => ({ ...f, mapEmbedQuery: e.target.value }))}
-            placeholder="Patahi, Motihari, Bihar 845457, India"
-            className="w-full h-10 px-3 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
-          />
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={fetchingLocation || lockingLocation}
+                onClick={handleFetchLiveLocation}
+                className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+              >
+                {fetchingLocation ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                    Fetching GPS...
+                  </>
+                ) : (
+                  <>
+                    <Crosshair className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    {isLocked ? 'Re-fetch Live Location' : 'Fetch Live Location'}
+                  </>
+                )}
+              </button>
+
+              {isLocked ? (
+                <button
+                  type="button"
+                  disabled={fetchingLocation || lockingLocation}
+                  onClick={handleUnlockLocation}
+                  className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                >
+                  <Unlock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  Unlock / Adjust
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={lockingLocation || fetchingLocation || !hasValidCoords}
+                  onClick={() => void handleLockLocation()}
+                  className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {lockingLocation ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                      Locking...
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      Lock Location
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Locked Location Summary Bar */}
+          {isLocked && activeLat !== null && activeLng !== null && (
+            <div className="p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-emerald-950">
+              <div className="space-y-0.5">
+                <p className="font-semibold flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                  Exact store pin is locked in Cloud Firestore
+                </p>
+                <p className="text-emerald-900/85">
+                  Coordinates:{' '}
+                  <span className="font-mono font-semibold tabular-nums">
+                    {formatCoordinates(activeLat, activeLng)}
+                  </span>{' '}
+                  · {form.address} ({form.pinCode})
+                </p>
+              </div>
+              <a
+                href={directionsPreviewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 hover:underline whitespace-nowrap shrink-0"
+              >
+                Test Directions
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              </a>
+            </div>
+          )}
+
+          {/* Location Fetch / Lock Feedback (English + Hindi friendly) */}
+          {locationNotice && (
+            <div
+              role="status"
+              className={`p-3 rounded-lg border text-xs leading-relaxed flex items-start gap-2 ${
+                locationNotice.type === 'success'
+                  ? 'bg-teal-50 border-teal-200 text-teal-900'
+                  : locationNotice.type === 'info'
+                    ? 'bg-sky-50 border-sky-200 text-sky-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+              }`}
+            >
+              {locationNotice.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              )}
+              <span>{locationNotice.text}</span>
+            </div>
+          )}
+
+          {/* Live Map Preview with Draggable Pin */}
+          <div className="rounded-xl overflow-hidden border border-slate-200 bg-white">
+            <StoreMapView
+              lat={activeLat}
+              lng={activeLng}
+              fallbackQuery={form.mapEmbedQuery?.trim() || fallbackAddressQuery}
+              businessName={form.businessName || 'Shankar Drugs'}
+              address={form.address}
+              pinCode={form.pinCode}
+              directionsUrl={directionsPreviewUrl}
+              draggable={!isLocked}
+              locked={isLocked}
+              panSignal={panSignal}
+              heightClassName="h-[290px] sm:h-[320px]"
+              onPositionChange={(nextLat, nextLng) => {
+                applyCoordinates(nextLat, nextLng, { pan: false, unlock: true });
+                setGpsAccuracyMeters(null);
+              }}
+            />
+            <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              {hasValidCoords && activeLat !== null && activeLng !== null ? (
+                <span className="inline-flex items-center gap-1.5">
+                  {!isLocked ? (
+                    <>
+                      <Move className="w-3.5 h-3.5 text-teal-700 shrink-0" aria-hidden="true" />
+                      Drag the pin or tap anywhere on the map to fine-tune the exact shop spot
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                      Pin locked at{' '}
+                      <span className="font-mono font-medium text-slate-900 tabular-nums">
+                        {formatCoordinates(activeLat, activeLng)}
+                      </span>
+                    </>
+                  )}
+                </span>
+              ) : (
+                <span>
+                  Showing address preview. Tap <strong>Fetch Live Location</strong> at your shop to
+                  place an exact GPS pin.
+                </span>
+              )}
+
+              {gpsAccuracyMeters !== null && !isLocked && (
+                <span className="font-mono text-[11px] text-teal-800 tabular-nums">
+                  GPS accuracy: ±{gpsAccuracyMeters} m
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Fine-tune Latitude, Longitude, Directions Link & Query */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            <div>
+              <label htmlFor="set-lat" className="block text-xs font-medium text-slate-700 mb-1">
+                Latitude (GPS Pin)
+              </label>
+              <input
+                id="set-lat"
+                type="text"
+                inputMode="decimal"
+                disabled={isLocked}
+                value={latInput}
+                onChange={(e) => handleManualLatChange(e.target.value)}
+                placeholder="e.g., 26.645120"
+                className="w-full h-10 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 disabled:bg-slate-100 disabled:text-slate-500"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="set-lng" className="block text-xs font-medium text-slate-700 mb-1">
+                Longitude (GPS Pin)
+              </label>
+              <input
+                id="set-lng"
+                type="text"
+                inputMode="decimal"
+                disabled={isLocked}
+                value={lngInput}
+                onChange={(e) => handleManualLngChange(e.target.value)}
+                placeholder="e.g., 85.123450"
+                className="w-full h-10 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 disabled:bg-slate-100 disabled:text-slate-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="set-map-link"
+                className="block text-xs font-medium text-slate-700 mb-1"
+              >
+                Google Maps Directions Link
+              </label>
+              <input
+                id="set-map-link"
+                type="url"
+                disabled={isLocked}
+                maxLength={FIELD_LIMITS.mapLink}
+                value={form.mapLink}
+                onChange={(e) => handleMapLinkChange(e.target.value)}
+                placeholder="https://www.google.com/maps/dir/?api=1&destination=..."
+                className="w-full h-10 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 disabled:bg-slate-100 disabled:text-slate-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="set-map-query"
+                className="block text-xs font-medium text-slate-700 mb-1"
+              >
+                Embedded Map Location Query
+              </label>
+              <input
+                id="set-map-query"
+                type="text"
+                disabled={isLocked}
+                maxLength={FIELD_LIMITS.mapEmbedQuery}
+                value={form.mapEmbedQuery}
+                onChange={(e) => handleMapQueryChange(e.target.value)}
+                placeholder="Patahi, Motihari, Bihar 845457, India"
+                className="w-full h-10 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 disabled:bg-slate-100 disabled:text-slate-500"
+              />
+            </div>
+          </div>
         </div>
 
         <div className="md:col-span-2">
@@ -259,7 +742,7 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
       <div className="pt-2 flex justify-end">
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || lockingLocation}
           className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
         >
           <Save className="w-4 h-4 shrink-0" aria-hidden="true" />

@@ -10,6 +10,9 @@ export interface StoreSettings {
   whatsappNumber: string;
   mapLink: string;
   mapEmbedQuery: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  locationLocked?: boolean;
   businessHours: string;
   orderNote: string;
   updatedAt?: Timestamp;
@@ -25,6 +28,7 @@ export interface Medicine {
   mrp?: number;
   inStock: boolean;
   isPublic: boolean;
+  isDemo?: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

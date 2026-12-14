@@ -1,19 +1,26 @@
 import { Clock, ExternalLink, MapPin, MessageCircle, Phone, User } from 'lucide-react';
 import type { StoreSettings } from '../types';
+import {
+  buildGoogleMapsDirectionsUrl,
+  formatCoordinates,
+  resolveStoreCoordinates,
+} from '../lib/location';
 import { buildDirectWhatsAppUrl } from '../lib/whatsapp';
+import { StoreMapView } from './StoreMapView';
 
 interface StoreLocationSectionProps {
   settings: StoreSettings;
 }
 
 export function StoreLocationSection({ settings }: StoreLocationSectionProps) {
-  const mapQuery = encodeURIComponent(
-    settings.mapEmbedQuery?.trim() || `${settings.address}, ${settings.pinCode}`,
-  );
-  const embedSrc = `https://maps.google.com/maps?q=${mapQuery}&t=&z=14&ie=UTF8&iwloc=&output=embed`;
+  const resolvedCoords = resolveStoreCoordinates(settings);
+  const fallbackQuery =
+    settings.mapEmbedQuery?.trim() || `${settings.address}, ${settings.pinCode}`;
   const directionsUrl =
     settings.mapLink?.trim() ||
-    `https://www.google.com/maps/search/?api=1&query=${mapQuery}`;
+    (resolvedCoords
+      ? buildGoogleMapsDirectionsUrl(resolvedCoords.lat, resolvedCoords.lng)
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fallbackQuery)}`);
   const telHref = `tel:${settings.phoneNumber.replace(/[^0-9+]/g, '')}`;
   const directWhatsappUrl = buildDirectWhatsAppUrl(settings);
 
@@ -31,7 +38,8 @@ export function StoreLocationSection({ settings }: StoreLocationSectionProps) {
           Store Details & Location
         </h2>
         <p className="text-sm text-slate-500 mt-1.5">
-          Visit {settings.businessName} for counter billing or reach out directly by phone and WhatsApp.
+          Visit {settings.businessName} for counter billing or reach out directly by phone and
+          WhatsApp.
         </p>
       </div>
 
@@ -120,18 +128,30 @@ export function StoreLocationSection({ settings }: StoreLocationSectionProps) {
           </div>
         </div>
 
-        {/* Right: Embedded Google Maps Location View */}
+        {/* Right: Interactive Storefront Google Map / Locked GPS Pin */}
         <div className="lg:col-span-7 bg-white border border-slate-200/80 rounded-xl overflow-hidden flex flex-col min-h-[340px]">
-          <iframe
-            title={`${settings.businessName} location map`}
-            src={embedSrc}
-            loading="lazy"
-            referrerPolicy="no-referrer-when-downgrade"
-            className="w-full flex-1 min-h-[300px] lg:h-full border-0"
-          />
-          <div className="px-5 py-3 bg-slate-50/80 border-t border-slate-200/80 flex items-center justify-between gap-4 text-xs text-slate-600">
+          <div className="flex-1 min-h-[300px] flex">
+            <StoreMapView
+              lat={resolvedCoords ? resolvedCoords.lat : null}
+              lng={resolvedCoords ? resolvedCoords.lng : null}
+              fallbackQuery={fallbackQuery}
+              businessName={settings.businessName}
+              address={settings.address}
+              pinCode={settings.pinCode}
+              directionsUrl={directionsUrl}
+              draggable={false}
+              locked={Boolean(resolvedCoords?.locked)}
+              heightClassName="min-h-[300px] lg:min-h-[360px] h-full"
+            />
+          </div>
+          <div className="px-5 py-3 bg-slate-50/80 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
             <span className="truncate">
               {settings.address} ({settings.pinCode})
+              {resolvedCoords && (
+                <span className="text-slate-400 font-mono tabular-nums ml-2">
+                  · {formatCoordinates(resolvedCoords.lat, resolvedCoords.lng)}
+                </span>
+              )}
             </span>
             <a
               href={directionsUrl}

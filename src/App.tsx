@@ -61,6 +61,13 @@ function ShankarDrugsApp() {
   const [firestoreBanners, setFirestoreBanners] = useState<Banner[]>([]);
   const [loadingBanners, setLoadingBanners] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
 
   // Sync URL hash changes (#/admin <-> storefront)
   useEffect(() => {
@@ -103,6 +110,10 @@ function ShankarDrugsApp() {
           setSettings({
             ...DEFAULT_STORE_SETTINGS,
             ...data,
+            latitude: typeof data.latitude === 'number' ? data.latitude : undefined,
+            longitude: typeof data.longitude === 'number' ? data.longitude : undefined,
+            locationLocked:
+              typeof data.locationLocked === 'boolean' ? data.locationLocked : undefined,
           });
         } else {
           setSettings(DEFAULT_STORE_SETTINGS);
@@ -140,6 +151,7 @@ function ShankarDrugsApp() {
             mrp: typeof d.mrp === 'number' ? d.mrp : undefined,
             inStock: Boolean(d.inStock),
             isPublic: d.isPublic !== false,
+            isDemo: Boolean(d.isDemo) || docSnap.id.startsWith('demo_med_'),
             createdAt: d.createdAt,
             updatedAt: d.updatedAt,
           };
@@ -285,6 +297,23 @@ function ShankarDrugsApp() {
 
   return (
     <div id="top" className="min-h-screen flex flex-col bg-[#F8FAFB] text-slate-900">
+      {mapsQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
       <Navbar
         businessName={settings.businessName}
         view={view}

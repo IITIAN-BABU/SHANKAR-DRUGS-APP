@@ -58,6 +58,18 @@
           "maxLength": 240,
           "description": "Location query used to render the embedded map preview."
         },
+        "latitude": {
+          "type": "number",
+          "description": "Optional locked store latitude coordinate (-90 to 90)."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Optional locked store longitude coordinate (-180 to 180)."
+        },
+        "locationLocked": {
+          "type": "boolean",
+          "description": "Whether the store GPS pin has been verified and locked by the admin."
+        },
         "businessHours": {
           "type": "string",
           "maxLength": 120,
@@ -129,6 +141,10 @@
         "isPublic": {
           "type": "boolean",
           "description": "True when visible on the public catalog."
+        },
+        "isDemo": {
+          "type": "boolean",
+          "description": "Optional tag marking sample/demo medicines for one-click cleanup."
         },
         "createdAt": {
           "type": "string",

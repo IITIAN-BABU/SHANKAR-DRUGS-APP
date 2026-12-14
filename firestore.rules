@@ -47,6 +47,9 @@ service cloud.firestore {
           'whatsappNumber',
           'mapLink',
           'mapEmbedQuery',
+          'latitude',
+          'longitude',
+          'locationLocked',
           'businessHours',
           'orderNote',
           'updatedAt'
@@ -60,6 +63,9 @@ service cloud.firestore {
         data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 20 && data.whatsappNumber.matches('^[0-9+\\-\\s]{8,20}$') &&
         (!('mapLink' in data) || (data.mapLink is string && data.mapLink.size() <= 500)) &&
         (!('mapEmbedQuery' in data) || (data.mapEmbedQuery is string && data.mapEmbedQuery.size() <= 240)) &&
+        (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+        (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+        (!('locationLocked' in data) || data.locationLocked is bool) &&
         (!('businessHours' in data) || (data.businessHours is string && data.businessHours.size() <= 120)) &&
         (!('orderNote' in data) || (data.orderNote is string && data.orderNote.size() <= 300)) &&
         data.updatedAt is timestamp && data.updatedAt == request.time;
@@ -85,6 +91,7 @@ service cloud.firestore {
           'mrp',
           'inStock',
           'isPublic',
+          'isDemo',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -96,6 +103,7 @@ service cloud.firestore {
         (!('mrp' in data) || (data.mrp is number && data.mrp >= 0 && data.mrp <= 1000000)) &&
         data.inStock is bool &&
         data.isPublic is bool &&
+        (!('isDemo' in data) || data.isDemo is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp && data.updatedAt == request.time;
     }

@@ -40,10 +40,18 @@ export function MedicineCatalog({
   const categories = useMemo(() => {
     const unique = new Set<string>();
     medicines.forEach((m) => {
-      if (m.category) unique.add(m.category);
+      const cat = m.category?.trim();
+      if (cat) unique.add(cat);
     });
-    return ['All', ...Array.from(unique).sort((a, b) => a.localeCompare(b))];
+    const sorted = Array.from(unique).sort((a, b) => {
+      if (a === 'Other') return 1;
+      if (b === 'Other') return -1;
+      return a.localeCompare(b);
+    });
+    return ['All', ...sorted];
   }, [medicines]);
+
+  const activeCategoryFilter = categories.includes(categoryFilter) ? categoryFilter : 'All';
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isSearchingAdmin =
@@ -56,13 +64,15 @@ export function MedicineCatalog({
     return medicines.filter((med) => {
       if (stockFilter === 'in' && !med.inStock) return false;
       if (stockFilter === 'out' && med.inStock) return false;
-      if (categoryFilter !== 'All' && med.category !== categoryFilter) return false;
+      if (activeCategoryFilter !== 'All' && med.category?.trim() !== activeCategoryFilter) {
+        return false;
+      }
 
       if (!normalizedQuery) return true;
       const haystack = `${med.name} ${med.brand} ${med.salt} ${med.category} ${med.packUnit}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
-  }, [medicines, stockFilter, categoryFilter, normalizedQuery]);
+  }, [medicines, stockFilter, activeCategoryFilter, normalizedQuery]);
 
   const stockInCount = useMemo(() => medicines.filter((m) => m.inStock).length, [medicines]);
   const stockOutCount = medicines.length - stockInCount;
@@ -168,7 +178,7 @@ export function MedicineCatalog({
             </div>
           )}
 
-          {categories.length > 2 && (
+          {categories.length > 1 && (
             <div
               role="group"
               aria-label="Filter by medicine category"
@@ -180,7 +190,7 @@ export function MedicineCatalog({
                   type="button"
                   onClick={() => setCategoryFilter(cat)}
                   className={`px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    categoryFilter === cat
+                    activeCategoryFilter === cat
                       ? 'bg-slate-900 text-white'
                       : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
                   }`}
