@@ -93,3 +93,34 @@ export function buildDirectWhatsAppUrl(settings: StoreSettings): string {
   const msg = `Hello ${safeBusinessName}, I would like to inquire about wholesale medicine availability.`;
   return buildWhatsAppUrl(settings.whatsappNumber, msg);
 }
+
+export function getShareableStoreUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const { origin, pathname } = window.location;
+  const cleanPath = pathname && pathname !== '/' ? pathname : '/';
+  return `${origin}${cleanPath}`;
+}
+
+export function buildWebsiteShareWhatsAppUrl(
+  settings: StoreSettings,
+  customUrl?: string,
+): string {
+  const safeBusinessName = sanitizeText(settings.businessName, 120) || 'Shankar Drugs';
+  const safeTagline = sanitizeText(settings.tagline, 160) || 'Wholesale Medical Store';
+  const safeAddress = sanitizeText(settings.address, 240);
+  const safePin = sanitizeText(settings.pinCode, 12);
+  const storeUrl = (customUrl ?? getShareableStoreUrl()).trim();
+
+  const lines: string[] = [
+    `*${safeBusinessName}* — ${safeTagline}`,
+  ];
+  if (safeAddress) {
+    lines.push(safePin ? `${safeAddress} (PIN: ${safePin})` : safeAddress);
+  }
+  lines.push('Check live medicine stock & order on WhatsApp:');
+  if (storeUrl) {
+    lines.push(storeUrl);
+  }
+
+  return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
+}

@@ -3,6 +3,8 @@ import { useEffect } from 'react';
 import { useOnlineStatus } from '../hooks/usePWAInstall';
 import { FIELD_LIMITS } from '../lib/constants';
 import { sanitizeImageUrl } from '../lib/sanitize';
+import type { StoreSettings } from '../types';
+import { ShareStoreActions } from './ShareStoreActions';
 
 interface PWAInstallModalProps {
   open: boolean;
@@ -145,6 +147,7 @@ export function PWAInstallModal({
 
 interface MobileInstallPromptBarProps {
   visible: boolean;
+  settings: StoreSettings;
   businessName: string;
   appLogoUrl?: string;
   onInstall: () => void;
@@ -153,6 +156,7 @@ interface MobileInstallPromptBarProps {
 
 export function MobileInstallPromptBar({
   visible,
+  settings,
   businessName,
   appLogoUrl,
   onInstall,
@@ -168,38 +172,41 @@ export function MobileInstallPromptBar({
       aria-label={`Install ${businessName} App`}
       className="md:hidden fixed bottom-3 inset-x-3 z-40"
     >
-      <div className="bg-white border border-slate-200 rounded-xl shadow-lg px-3.5 py-2.5 flex items-center gap-3">
+      <div className="bg-white border border-slate-200 rounded-xl shadow-lg px-3 py-2.5 flex items-center gap-2">
         <img
           src={iconSrc}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
-          className="w-10 h-10 rounded-xl border border-slate-200 object-cover shrink-0 bg-white"
+          className="w-9 h-9 rounded-lg border border-slate-200 object-cover shrink-0 bg-white"
         />
         <div className="min-w-0 flex-1">
           <p className="text-xs font-bold text-slate-900 truncate">
-            Install {businessName} App
+            {businessName}
           </p>
           <p className="text-[11px] text-slate-500 truncate">
-            Fast access to live stock &amp; WhatsApp orders
+            Install or share store
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onInstall}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          Install
-        </button>
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label="Dismiss install banner"
-          className="w-7 h-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
-        >
-          <X className="w-4 h-4" aria-hidden="true" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onInstall}
+            className="inline-flex items-center gap-1 px-2.5 h-8 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            Install
+          </button>
+          <ShareStoreActions settings={settings} variant="mobile-bar" />
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Dismiss install banner"
+            className="w-7 h-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </div>
   );

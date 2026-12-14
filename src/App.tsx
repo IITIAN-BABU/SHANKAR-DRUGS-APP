@@ -12,6 +12,7 @@ import {
   OfflineIndicator,
   PWAInstallModal,
 } from './components/PWAInstallUI';
+import { ShareStoreActions } from './components/ShareStoreActions';
 import { StoreLocationSection } from './components/StoreLocationSection';
 import { AdminPanel } from './components/admin/AdminPanel';
 import { usePWAInstall } from './hooks/usePWAInstall';
@@ -376,6 +377,7 @@ function ShankarDrugsApp() {
       )}
 
       <Navbar
+        settings={settings}
         businessName={settings.businessName}
         appLogoUrl={settings.appLogoUrl}
         view={view}
@@ -443,7 +445,9 @@ function ShankarDrugsApp() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            {view === 'store' && <ShareStoreActions settings={settings} variant="footer" />}
+
             {view === 'admin' ? (
               <button
                 type="button"
@@ -487,6 +491,7 @@ function ShankarDrugsApp() {
 
       <MobileInstallPromptBar
         visible={view === 'store' && !isInstalled && !mobileInstallDismissed && !cartOpen}
+        settings={settings}
         businessName={settings.businessName}
         appLogoUrl={settings.appLogoUrl}
         onInstall={() => void handleInstallAppClick()}
