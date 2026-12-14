@@ -70,6 +70,30 @@
           "type": "boolean",
           "description": "Whether the store GPS pin has been verified and locked by the admin."
         },
+        "bannerAutoSlideDefault": {
+          "type": "boolean",
+          "description": "Whether the homepage banner carousel auto-slides by default (true = On, false = Off)."
+        },
+        "bannerTitle": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Shared banner headline displayed consistently across all homepage banner slides."
+        },
+        "bannerSubtitle": {
+          "type": "string",
+          "maxLength": 220,
+          "description": "Shared banner supporting text displayed across all homepage banner slides."
+        },
+        "bannerCtaLabel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Shared banner action button label."
+        },
+        "bannerCtaLink": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Shared banner action button link."
+        },
         "businessHours": {
           "type": "string",
           "maxLength": 120,
@@ -175,9 +199,8 @@
       "properties": {
         "title": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 120,
-          "description": "Short banner heading."
+          "description": "Optional short banner heading."
         },
         "subtitle": {
           "type": "string",
@@ -186,13 +209,13 @@
         },
         "desktopImageUrl": {
           "type": "string",
-          "maxLength": 1000,
-          "description": "Image URL or local asset path optimized for desktop viewports."
+          "maxLength": 500000,
+          "description": "Compressed Data URL, HTTPS image URL, or local asset path optimized for desktop viewports."
         },
         "mobileImageUrl": {
           "type": "string",
-          "maxLength": 1000,
-          "description": "Image URL or local asset path optimized for mobile viewports."
+          "maxLength": 500000,
+          "description": "Compressed Data URL, HTTPS image URL, or local asset path optimized for mobile viewports."
         },
         "ctaLabel": {
           "type": "string",
@@ -224,7 +247,6 @@
         }
       },
       "required": [
-        "title",
         "desktopImageUrl",
         "mobileImageUrl",
         "active",

@@ -75,13 +75,28 @@ export async function saveStoreSettings(input: StoreSettings): Promise<void> {
   if (typeof input.locationLocked === 'boolean') {
     extendedPayload.locationLocked = hasCoords ? input.locationLocked : false;
   }
+  if (typeof input.bannerAutoSlideDefault === 'boolean') {
+    extendedPayload.bannerAutoSlideDefault = input.bannerAutoSlideDefault;
+  }
+  if (typeof input.bannerTitle === 'string') {
+    extendedPayload.bannerTitle = clampString(input.bannerTitle, FIELD_LIMITS.bannerTitle);
+  }
+  if (typeof input.bannerSubtitle === 'string') {
+    extendedPayload.bannerSubtitle = clampString(input.bannerSubtitle, FIELD_LIMITS.bannerSubtitle);
+  }
+  if (typeof input.bannerCtaLabel === 'string') {
+    extendedPayload.bannerCtaLabel = clampString(input.bannerCtaLabel, FIELD_LIMITS.bannerCtaLabel);
+  }
+  if (typeof input.bannerCtaLink === 'string') {
+    extendedPayload.bannerCtaLink = clampString(input.bannerCtaLink, FIELD_LIMITS.bannerCtaLink);
+  }
 
   try {
     await setDoc(doc(db, 'storeSettings', 'main'), extendedPayload, { merge: false });
   } catch (error) {
     if (isPermissionDeniedError(error) && Object.keys(extendedPayload).length > Object.keys(basePayload).length) {
       try {
-        // Fallback if the user's published Firestore rules don't yet list latitude/longitude/locationLocked;
+        // Fallback if the user's published Firestore rules don't yet list extended optional fields;
         // coordinates are already preserved in mapEmbedQuery & mapLink.
         await setDoc(doc(db, 'storeSettings', 'main'), basePayload, { merge: false });
         return;
@@ -354,57 +369,122 @@ export interface BannerInput {
 
 export async function createBanner(input: BannerInput): Promise<void> {
   const path = 'banners';
-  const title = clampString(input.title, FIELD_LIMITS.bannerTitle);
-  if (!title) {
-    throw new Error('Banner title is required.');
+  const rawDesktop = clampString(input.desktopImageUrl, FIELD_LIMITS.bannerImageUrl);
+  const rawMobile = clampString(input.mobileImageUrl, FIELD_LIMITS.bannerImageUrl);
+  if (!rawDesktop && !rawMobile) {
+    throw new Error('Please select or paste a banner image.');
   }
 
+  // Never duplicate a large base64 Data URL into the empty viewport slot (saves 50% Firestore doc size;
+  // storefront & admin automatically fall back to whichever viewport image is set).
+  const isDataUrlDesktop = rawDesktop.startsWith('data:image/');
+  const isDataUrlMobile = rawMobile.startsWith('data:image/');
+  const desktopImageUrl = rawDesktop || (isDataUrlMobile ? '' : rawMobile);
+  const mobileImageUrl = rawMobile || (isDataUrlDesktop ? '' : rawDesktop);
+
+  if (desktopImageUrl.length + mobileImageUrl.length > 900_000) {
+    throw new Error(
+      'Combined Desktop and Mobile image size is too large for one banner document. Try uploading a single image or smaller photos.',
+    );
+  }
+
+  const title = clampString(input.title, FIELD_LIMITS.bannerTitle);
   const sortOrder = Math.max(0, Math.min(999, Math.round(Number(input.sortOrder) || 0)));
 
-  const payload = {
-    title,
+  const buildPayload = (titleValue: string) => ({
+    title: titleValue,
     subtitle: clampString(input.subtitle, FIELD_LIMITS.bannerSubtitle),
-    desktopImageUrl: clampString(input.desktopImageUrl, FIELD_LIMITS.bannerImageUrl),
-    mobileImageUrl: clampString(input.mobileImageUrl, FIELD_LIMITS.bannerImageUrl),
+    desktopImageUrl,
+    mobileImageUrl,
     ctaLabel: clampString(input.ctaLabel, FIELD_LIMITS.bannerCtaLabel),
     ctaLink: clampString(input.ctaLink, FIELD_LIMITS.bannerCtaLink),
     active: Boolean(input.active),
     sortOrder,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  };
+  });
 
   try {
-    await addDoc(collection(db, path), payload);
+    await addDoc(collection(db, path), buildPayload(title));
   } catch (error) {
+    // Backwards-compatible fallback if the user's live Firestore rules still check title.size() >= 1
+    if (!title && isPermissionDeniedError(error)) {
+      try {
+        await addDoc(collection(db, path), buildPayload(' '));
+        return;
+      } catch (retryError) {
+        if ((isDataUrlDesktop || isDataUrlMobile) && isPermissionDeniedError(retryError)) {
+          throw new Error(
+            'Firestore security rules blocked saving the compressed banner image (older rules limit image fields to 1,000 characters). Please copy the updated firestore.rules into Firebase Console -> Firestore Database -> Rules and publish.',
+          );
+        }
+        handleFirestoreError(retryError, OperationType.CREATE, path);
+      }
+    }
+    if ((isDataUrlDesktop || isDataUrlMobile) && isPermissionDeniedError(error)) {
+      throw new Error(
+        'Firestore security rules blocked saving the compressed banner image (older rules limit image fields to 1,000 characters). Please copy the updated firestore.rules into Firebase Console -> Firestore Database -> Rules and publish.',
+      );
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
 export async function updateBanner(id: string, input: BannerInput): Promise<void> {
   const path = `banners/${id}`;
-  const title = clampString(input.title, FIELD_LIMITS.bannerTitle);
-  if (!title) {
-    throw new Error('Banner title is required.');
+  const rawDesktop = clampString(input.desktopImageUrl, FIELD_LIMITS.bannerImageUrl);
+  const rawMobile = clampString(input.mobileImageUrl, FIELD_LIMITS.bannerImageUrl);
+  if (!rawDesktop && !rawMobile) {
+    throw new Error('Please select or paste a banner image.');
   }
 
+  const isDataUrlDesktop = rawDesktop.startsWith('data:image/');
+  const isDataUrlMobile = rawMobile.startsWith('data:image/');
+  const desktopImageUrl = rawDesktop || (isDataUrlMobile ? '' : rawMobile);
+  const mobileImageUrl = rawMobile || (isDataUrlDesktop ? '' : rawDesktop);
+
+  if (desktopImageUrl.length + mobileImageUrl.length > 900_000) {
+    throw new Error(
+      'Combined Desktop and Mobile image size is too large for one banner document. Try uploading a single image or smaller photos.',
+    );
+  }
+
+  const title = clampString(input.title, FIELD_LIMITS.bannerTitle);
   const sortOrder = Math.max(0, Math.min(999, Math.round(Number(input.sortOrder) || 0)));
 
-  const payload = {
-    title,
+  const buildPayload = (titleValue: string) => ({
+    title: titleValue,
     subtitle: clampString(input.subtitle, FIELD_LIMITS.bannerSubtitle),
-    desktopImageUrl: clampString(input.desktopImageUrl, FIELD_LIMITS.bannerImageUrl),
-    mobileImageUrl: clampString(input.mobileImageUrl, FIELD_LIMITS.bannerImageUrl),
+    desktopImageUrl,
+    mobileImageUrl,
     ctaLabel: clampString(input.ctaLabel, FIELD_LIMITS.bannerCtaLabel),
     ctaLink: clampString(input.ctaLink, FIELD_LIMITS.bannerCtaLink),
     active: Boolean(input.active),
     sortOrder,
     updatedAt: serverTimestamp(),
-  };
+  });
 
   try {
-    await updateDoc(doc(db, 'banners', id), payload);
+    await updateDoc(doc(db, 'banners', id), buildPayload(title));
   } catch (error) {
+    if (!title && isPermissionDeniedError(error)) {
+      try {
+        await updateDoc(doc(db, 'banners', id), buildPayload(' '));
+        return;
+      } catch (retryError) {
+        if ((isDataUrlDesktop || isDataUrlMobile) && isPermissionDeniedError(retryError)) {
+          throw new Error(
+            'Firestore security rules blocked saving the compressed banner image (older rules limit image fields to 1,000 characters). Please copy the updated firestore.rules into Firebase Console -> Firestore Database -> Rules and publish.',
+          );
+        }
+        handleFirestoreError(retryError, OperationType.UPDATE, path);
+      }
+    }
+    if ((isDataUrlDesktop || isDataUrlMobile) && isPermissionDeniedError(error)) {
+      throw new Error(
+        'Firestore security rules blocked saving the compressed banner image (older rules limit image fields to 1,000 characters). Please copy the updated firestore.rules into Firebase Console -> Firestore Database -> Rules and publish.',
+      );
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -452,6 +532,69 @@ export async function seedStarterBanners(): Promise<void> {
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export interface SharedBannerTextInput {
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  ctaLink: string;
+}
+
+/**
+ * Updates optional shared banner text across storeSettings/main AND all existing
+ * banner slides. All text fields may be left blank to show pure full-bleed banner images.
+ */
+export async function updateSharedBannerText(
+  settings: StoreSettings,
+  banners: Banner[],
+  input: SharedBannerTextInput,
+): Promise<void> {
+  const title = clampString(input.title, FIELD_LIMITS.bannerTitle);
+  const subtitle = clampString(input.subtitle, FIELD_LIMITS.bannerSubtitle);
+  const ctaLabel = clampString(input.ctaLabel, FIELD_LIMITS.bannerCtaLabel);
+  const ctaLink = clampString(input.ctaLink, FIELD_LIMITS.bannerCtaLink);
+
+  // 1. Save to storeSettings/main (with automatic legacy-rules fallback inside saveStoreSettings)
+  await saveStoreSettings({
+    ...settings,
+    bannerTitle: title,
+    bannerSubtitle: subtitle,
+    bannerCtaLabel: ctaLabel,
+    bannerCtaLink: ctaLink,
+  });
+
+  // 2. Propagate cleanly to all existing banner documents in one atomic batch
+  if (banners.length > 0) {
+    const path = 'banners';
+    const commitBannerUpdates = async (titleValue: string) => {
+      const batch = writeBatch(db);
+      banners.forEach((b) => {
+        batch.update(doc(db, path, b.id), {
+          title: titleValue,
+          subtitle,
+          ctaLabel,
+          ctaLink,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    };
+
+    try {
+      await commitBannerUpdates(title);
+    } catch (error) {
+      if (!title && isPermissionDeniedError(error)) {
+        try {
+          await commitBannerUpdates(' ');
+          return;
+        } catch (retryError) {
+          handleFirestoreError(retryError, OperationType.UPDATE, path);
+        }
+      }
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
   }
 }
 

@@ -13,6 +13,11 @@ export interface StoreSettings {
   latitude?: number | null;
   longitude?: number | null;
   locationLocked?: boolean;
+  bannerAutoSlideDefault?: boolean;
+  bannerTitle?: string;
+  bannerSubtitle?: string;
+  bannerCtaLabel?: string;
+  bannerCtaLink?: string;
   businessHours: string;
   orderNote: string;
   updatedAt?: Timestamp;

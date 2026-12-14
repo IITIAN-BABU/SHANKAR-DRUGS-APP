@@ -9,7 +9,7 @@ import { Navbar } from './components/Navbar';
 import { OrderDrawer } from './components/OrderDrawer';
 import { StoreLocationSection } from './components/StoreLocationSection';
 import { AdminPanel } from './components/admin/AdminPanel';
-import { DEFAULT_BANNERS, DEFAULT_STORE_SETTINGS } from './lib/constants';
+import { DEFAULT_BANNERS, DEFAULT_STORE_SETTINGS, MAX_BANNERS } from './lib/constants';
 import { auth, db } from './lib/firebase';
 import { sortBannersByOrder, sortMedicinesAlphabetically } from './lib/storeService';
 import type { AppView, Banner, CartItem, Medicine, StoreSettings } from './types';
@@ -114,6 +114,17 @@ function ShankarDrugsApp() {
             longitude: typeof data.longitude === 'number' ? data.longitude : undefined,
             locationLocked:
               typeof data.locationLocked === 'boolean' ? data.locationLocked : undefined,
+            bannerAutoSlideDefault:
+              typeof data.bannerAutoSlideDefault === 'boolean'
+                ? data.bannerAutoSlideDefault
+                : DEFAULT_STORE_SETTINGS.bannerAutoSlideDefault,
+            bannerTitle: typeof data.bannerTitle === 'string' ? data.bannerTitle : undefined,
+            bannerSubtitle:
+              typeof data.bannerSubtitle === 'string' ? data.bannerSubtitle : undefined,
+            bannerCtaLabel:
+              typeof data.bannerCtaLabel === 'string' ? data.bannerCtaLabel : undefined,
+            bannerCtaLink:
+              typeof data.bannerCtaLink === 'string' ? data.bannerCtaLink : undefined,
           });
         } else {
           setSettings(DEFAULT_STORE_SETTINGS);
@@ -133,8 +144,8 @@ function ShankarDrugsApp() {
   useEffect(() => {
     if (!authReady) return;
     const medQuery = user
-      ? query(collection(db, 'medicines'), limit(200))
-      : query(collection(db, 'medicines'), where('isPublic', '==', true), limit(200));
+      ? query(collection(db, 'medicines'), limit(500))
+      : query(collection(db, 'medicines'), where('isPublic', '==', true), limit(500));
 
     const unsubscribe = onSnapshot(
       medQuery,
@@ -231,9 +242,9 @@ function ShankarDrugsApp() {
     [cartItems],
   );
 
-  // Active banners for storefront (falls back to built-in generated banners when DB has none active)
+  // Active banners for storefront (capped at MAX_BANNERS = 6; falls back to built-in banners when DB has none active)
   const storefrontBanners = useMemo(() => {
-    const active = firestoreBanners.filter((b) => b.active);
+    const active = firestoreBanners.filter((b) => b.active).slice(0, MAX_BANNERS);
     return active.length > 0 ? active : DEFAULT_BANNERS;
   }, [firestoreBanners]);
 

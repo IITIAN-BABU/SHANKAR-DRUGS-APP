@@ -20,7 +20,7 @@ export const FIELD_LIMITS = {
   packUnit: 40,
   bannerTitle: 120,
   bannerSubtitle: 220,
-  bannerImageUrl: 1000,
+  bannerImageUrl: 500000,
   bannerCtaLabel: 40,
   bannerCtaLink: 500,
 } as const;
@@ -37,6 +37,8 @@ export const GENERATED_BANNER_ASSETS = {
   supplyMobile: '/src/assets/images/banner_mobile_supply_1797268665707.jpg',
 } as const;
 
+export const MAX_BANNERS = 6;
+
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   businessName: 'Shankar Drugs',
   tagline: 'Wholesale Medical Store',
@@ -47,6 +49,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   whatsappNumber: '919835000000',
   mapLink: 'https://www.google.com/maps/search/?api=1&query=Patahi+Motihari+Bihar+845457',
   mapEmbedQuery: 'Patahi, Motihari, Bihar 845457, India',
+  bannerAutoSlideDefault: true,
   businessHours: 'Mon – Sat, 9:00 AM – 8:30 PM',
   orderNote:
     'Live catalog for retail chemists and buyers. Final stock availability, batch expiry, and wholesale billing rates are confirmed directly via WhatsApp.',

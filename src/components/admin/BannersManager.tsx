@@ -1,118 +1,337 @@
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Edit3,
   Eye,
   EyeOff,
   ImagePlus,
+  Loader2,
+  Monitor,
   Plus,
+  RefreshCw,
+  Smartphone,
   Trash2,
+  Type,
+  Upload,
   X,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import type { Banner } from '../../types';
-import { FIELD_LIMITS, GENERATED_BANNER_ASSETS } from '../../lib/constants';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
+import type { Banner, StoreSettings } from '../../types';
+import { compressBannerImageToDataUrl, estimateDataUrlSizeKb } from '../../lib/bannerUpload';
+import {
+  DEFAULT_BANNERS,
+  FIELD_LIMITS,
+  GENERATED_BANNER_ASSETS,
+  MAX_BANNERS,
+} from '../../lib/constants';
 import {
   createBanner,
   deleteBanner,
+  saveStoreSettings,
   seedStarterBanners,
   toggleBannerActive,
   updateBanner,
+  updateSharedBannerText,
 } from '../../lib/storeService';
 
 interface BannersManagerProps {
   banners: Banner[];
   loading: boolean;
+  settings: StoreSettings;
 }
 
-interface BannerFormState {
+interface SharedTextFormState {
   title: string;
   subtitle: string;
-  desktopImageUrl: string;
-  mobileImageUrl: string;
   ctaLabel: string;
   ctaLink: string;
+}
+
+interface BannerImageFormState {
+  desktopImageUrl: string;
+  mobileImageUrl: string;
   sortOrder: string;
   active: boolean;
 }
 
-const EMPTY_BANNER_FORM: BannerFormState = {
-  title: '',
-  subtitle: '',
-  desktopImageUrl: GENERATED_BANNER_ASSETS.pharmacyDesktop,
-  mobileImageUrl: GENERATED_BANNER_ASSETS.pharmacyMobile,
-  ctaLabel: 'Browse Medicines',
-  ctaLink: '#catalog',
+const EMPTY_IMAGE_FORM: BannerImageFormState = {
+  desktopImageUrl: '',
+  mobileImageUrl: '',
   sortOrder: '1',
   active: true,
 };
 
-export function BannersManager({ banners, loading }: BannersManagerProps) {
-  const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<BannerFormState>(EMPTY_BANNER_FORM);
+const EMPTY_SHARED_TEXT_FORM: SharedTextFormState = {
+  title: '',
+  subtitle: '',
+  ctaLabel: '',
+  ctaLink: '',
+};
+
+export function BannersManager({ banners, loading, settings }: BannersManagerProps) {
+  // Optional shared banner text editor state
+  const [showSharedTextForm, setShowSharedTextForm] = useState(false);
+  const [sharedForm, setSharedForm] = useState<SharedTextFormState>(EMPTY_SHARED_TEXT_FORM);
+  const [savingSharedText, setSavingSharedText] = useState(false);
+
+  // Add / Replace banner slide image form state
+  const [showImageForm, setShowImageForm] = useState(false);
+  const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
+  const [showOptionalInlineText, setShowOptionalInlineText] = useState(false);
+  const [inlineOptionalText, setInlineOptionalText] =
+    useState<SharedTextFormState>(EMPTY_SHARED_TEXT_FORM);
+  const [imageForm, setImageForm] = useState<BannerImageFormState>(EMPTY_IMAGE_FORM);
+  const [uploadingVariant, setUploadingVariant] = useState<'desktop' | 'mobile' | null>(null);
+
+  // General action states
   const [saving, setSaving] = useState(false);
+  const [savingAutoSlide, setSavingAutoSlide] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
   );
 
-  const openAdd = () => {
-    setEditingId(null);
-    setForm({
-      ...EMPTY_BANNER_FORM,
-      sortOrder: String(banners.length + 1),
-    });
+  const isAtBannerLimit = banners.length >= MAX_BANNERS;
+  const autoSlideDefaultEnabled = settings.bannerAutoSlideDefault !== false;
+
+  // Strictly resolve currently configured optional shared text (never auto-inject defaults onto user uploads)
+  const hasExplicitSharedSettings =
+    typeof settings.bannerTitle === 'string' ||
+    typeof settings.bannerSubtitle === 'string' ||
+    typeof settings.bannerCtaLabel === 'string' ||
+    typeof settings.bannerCtaLink === 'string';
+
+  const activeSharedText: SharedTextFormState = hasExplicitSharedSettings
+    ? {
+        title: (settings.bannerTitle ?? '').trim(),
+        subtitle: (settings.bannerSubtitle ?? '').trim(),
+        ctaLabel: (settings.bannerCtaLabel ?? '').trim(),
+        ctaLink: (settings.bannerCtaLink ?? '').trim(),
+      }
+    : banners.length > 0
+      ? {
+          title: (banners[0].title || '').trim(),
+          subtitle: (banners[0].subtitle || '').trim(),
+          ctaLabel: (banners[0].ctaLabel || '').trim(),
+          ctaLink: (banners[0].ctaLink || '').trim(),
+        }
+      : EMPTY_SHARED_TEXT_FORM;
+
+  const hasAnySharedText = Boolean(
+    activeSharedText.title ||
+      activeSharedText.subtitle ||
+      (activeSharedText.ctaLabel && activeSharedText.ctaLink),
+  );
+
+  const openSharedTextEditor = () => {
+    setShowImageForm(false);
+    setEditingBannerId(null);
+    setSharedForm({ ...activeSharedText });
     setFeedback(null);
-    setShowForm(true);
+    setShowSharedTextForm(true);
   };
 
-  const openEdit = (banner: Banner) => {
-    setEditingId(banner.id);
-    setForm({
-      title: banner.title,
-      subtitle: banner.subtitle || '',
+  const closeSharedTextEditor = () => {
+    setShowSharedTextForm(false);
+  };
+
+  const handleSaveSharedText = async (e: FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    setSavingSharedText(true);
+    try {
+      await updateSharedBannerText(settings, banners, sharedForm);
+      const savedHasText = Boolean(
+        sharedForm.title.trim() ||
+          sharedForm.subtitle.trim() ||
+          (sharedForm.ctaLabel.trim() && sharedForm.ctaLink.trim()),
+      );
+      setShowSharedTextForm(false);
+      setFeedback({
+        type: 'success',
+        text: savedHasText
+          ? 'Saved optional shared banner text across your banners.'
+          : 'Cleared banner text. Your homepage now displays pure full-bleed banner images.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to update shared banner text.',
+      });
+    } finally {
+      setSavingSharedText(false);
+    }
+  };
+
+  const handleClearSharedText = async () => {
+    setFeedback(null);
+    setSavingSharedText(true);
+    try {
+      await updateSharedBannerText(settings, banners, EMPTY_SHARED_TEXT_FORM);
+      setShowSharedTextForm(false);
+      setFeedback({
+        type: 'success',
+        text: 'Cleared all optional banner text. Storefront banners now display clean images only.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to clear banner text.',
+      });
+    } finally {
+      setSavingSharedText(false);
+    }
+  };
+
+  const openAddBanner = () => {
+    if (isAtBannerLimit) {
+      setFeedback({
+        type: 'error',
+        text: `Maximum limit of ${MAX_BANNERS} banners reached. Replace an existing banner image or delete one first.`,
+      });
+      return;
+    }
+
+    // Always start completely fresh — image is the only required field
+    setShowSharedTextForm(false);
+    setEditingBannerId(null);
+    setShowOptionalInlineText(false);
+    setInlineOptionalText(EMPTY_SHARED_TEXT_FORM);
+    setImageForm({
+      desktopImageUrl: '',
+      mobileImageUrl: '',
+      sortOrder: String(banners.length + 1),
+      active: true,
+    });
+    setFeedback(null);
+    setShowImageForm(true);
+  };
+
+  const openReplaceBannerImage = (banner: Banner) => {
+    setShowSharedTextForm(false);
+    setEditingBannerId(banner.id);
+    setShowOptionalInlineText(false);
+    setInlineOptionalText(EMPTY_SHARED_TEXT_FORM);
+    setImageForm({
       desktopImageUrl: banner.desktopImageUrl,
       mobileImageUrl: banner.mobileImageUrl,
-      ctaLabel: banner.ctaLabel || '',
-      ctaLink: banner.ctaLink || '',
       sortOrder: String(banner.sortOrder ?? 1),
       active: banner.active,
     });
     setFeedback(null);
-    setShowForm(true);
+    setShowImageForm(true);
   };
 
-  const closeForm = () => {
-    setShowForm(false);
-    setEditingId(null);
-    setForm(EMPTY_BANNER_FORM);
+  const closeImageForm = () => {
+    setShowImageForm(false);
+    setEditingBannerId(null);
+    setShowOptionalInlineText(false);
+    setInlineOptionalText(EMPTY_SHARED_TEXT_FORM);
+    setImageForm(EMPTY_IMAGE_FORM);
   };
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleFileUpload = async (
+    e: ChangeEvent<HTMLInputElement>,
+    variant: 'desktop' | 'mobile',
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadingVariant(variant);
+    setFeedback(null);
+    try {
+      const compressed = await compressBannerImageToDataUrl(file, variant);
+      setImageForm((prev) => ({
+        ...prev,
+        desktopImageUrl: variant === 'desktop' ? compressed.dataUrl : prev.desktopImageUrl,
+        mobileImageUrl: variant === 'mobile' ? compressed.dataUrl : prev.mobileImageUrl,
+      }));
+      setFeedback({
+        type: 'success',
+        text: `${variant === 'desktop' ? 'Desktop' : 'Phone / Mobile'} image compressed cleanly (${compressed.width}×${compressed.height} px · ~${compressed.sizeKb} KB). Click "Upload Banner" below to save to Firestore.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to process banner image.',
+      });
+    } finally {
+      setUploadingVariant(null);
+    }
+  };
+
+  const handleSubmitImageForm = async (e: FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+
+    if (!editingBannerId && banners.length >= MAX_BANNERS) {
+      setFeedback({
+        type: 'error',
+        text: `Maximum limit of ${MAX_BANNERS} banners reached. Delete or replace an existing banner first.`,
+      });
+      return;
+    }
+
+    const desktopUrl = imageForm.desktopImageUrl.trim();
+    const mobileUrl = imageForm.mobileImageUrl.trim();
+
+    if (!desktopUrl && !mobileUrl) {
+      setFeedback({
+        type: 'error',
+        text: 'Please select a banner image (or paste an image URL) to continue.',
+      });
+      return;
+    }
+
+    // Only apply optional inline text if the admin actively typed something into it;
+    // otherwise reuse whatever optional shared text is currently set (blank if none)
+    const inlineHasText = Boolean(
+      inlineOptionalText.title.trim() ||
+        inlineOptionalText.subtitle.trim() ||
+        inlineOptionalText.ctaLabel.trim() ||
+        inlineOptionalText.ctaLink.trim(),
+    );
+    const textToApply = showOptionalInlineText && inlineHasText ? inlineOptionalText : activeSharedText;
+
     setSaving(true);
     try {
       const payload = {
-        title: form.title,
-        subtitle: form.subtitle,
-        desktopImageUrl: form.desktopImageUrl,
-        mobileImageUrl: form.mobileImageUrl,
-        ctaLabel: form.ctaLabel,
-        ctaLink: form.ctaLink,
-        active: form.active,
-        sortOrder: Number(form.sortOrder) || 1,
+        title: textToApply.title,
+        subtitle: textToApply.subtitle,
+        desktopImageUrl: desktopUrl,
+        mobileImageUrl: mobileUrl,
+        ctaLabel: textToApply.ctaLabel,
+        ctaLink: textToApply.ctaLink,
+        active: imageForm.active,
+        sortOrder: Number(imageForm.sortOrder) || 1,
       };
-      if (editingId) {
-        await updateBanner(editingId, payload);
-        setFeedback({ type: 'success', text: `Updated banner "${form.title.trim()}".` });
+
+      if (editingBannerId) {
+        await updateBanner(editingBannerId, payload);
+        setFeedback({ type: 'success', text: 'Updated banner slide image successfully.' });
       } else {
         await createBanner(payload);
-        setFeedback({ type: 'success', text: `Created banner "${form.title.trim()}".` });
+        if (showOptionalInlineText && inlineHasText) {
+          await saveStoreSettings({
+            ...settings,
+            bannerTitle: inlineOptionalText.title.trim(),
+            bannerSubtitle: inlineOptionalText.subtitle.trim(),
+            bannerCtaLabel: inlineOptionalText.ctaLabel.trim(),
+            bannerCtaLink: inlineOptionalText.ctaLink.trim(),
+          });
+        }
+        const nextSlotNum = banners.length + 1;
+        setFeedback({
+          type: 'success',
+          text: `Banner Slide #${nextSlotNum} (${nextSlotNum}/${MAX_BANNERS}) saved and live on the homepage.`,
+        });
       }
-      closeForm();
+
+      closeImageForm();
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -120,6 +339,29 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleAutoSlideDefault = async () => {
+    const nextValue = !autoSlideDefaultEnabled;
+    setSavingAutoSlide(true);
+    setFeedback(null);
+    try {
+      await saveStoreSettings({
+        ...settings,
+        bannerAutoSlideDefault: nextValue,
+      });
+      setFeedback({
+        type: 'success',
+        text: `Homepage banner auto-slide default set to ${nextValue ? 'On (every 4 seconds)' : 'Off'}. Visitors can still toggle it anytime below the banner.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to update auto-slide default.',
+      });
+    } finally {
+      setSavingAutoSlide(false);
     }
   };
 
@@ -138,13 +380,13 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
     }
   };
 
-  const handleDelete = async (banner: Banner) => {
+  const handleDelete = async (banner: Banner, slotIndex: number) => {
     setBusyId(banner.id);
     setFeedback(null);
     try {
       await deleteBanner(banner.id);
       setConfirmDeleteId(null);
-      setFeedback({ type: 'success', text: `Deleted banner "${banner.title}".` });
+      setFeedback({ type: 'success', text: `Deleted Banner Slide #${slotIndex + 1}.` });
     } catch (err) {
       setFeedback({
         type: 'error',
@@ -160,9 +402,16 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
     setFeedback(null);
     try {
       await seedStarterBanners();
+      await saveStoreSettings({
+        ...settings,
+        bannerTitle: DEFAULT_BANNERS[0].title,
+        bannerSubtitle: DEFAULT_BANNERS[0].subtitle,
+        bannerCtaLabel: DEFAULT_BANNERS[0].ctaLabel,
+        bannerCtaLink: DEFAULT_BANNERS[0].ctaLink,
+      });
       setFeedback({
         type: 'success',
-        text: 'Loaded the 2 starter desktop & mobile banners into Firestore for editing.',
+        text: 'Loaded the 2 starter desktop & mobile banners into Firestore.',
       });
     } catch (err) {
       setFeedback({
@@ -174,18 +423,56 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
     }
   };
 
+  const isUploading = uploadingVariant !== null;
+
   return (
     <div className="space-y-6">
+      {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-bold text-slate-900">Homepage Promotional Banners</h2>
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <h2 className="text-base font-bold text-slate-900">Homepage Promotional Banners</h2>
+            <span
+              className={`text-xs font-mono font-semibold tabular-nums ${
+                isAtBannerLimit ? 'text-amber-800' : 'text-teal-800'
+              }`}
+            >
+              Banners: {banners.length} / {MAX_BANNERS}
+            </span>
+          </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Configure separate desktop (16:9) and mobile (4:3) banner images. Active banners appear
-            in the storefront carousel.
+            Upload up to {MAX_BANNERS} banner images — only an image is required; all text fields
+            are 100% optional. Active slides auto-slide every 4 seconds and support swipe.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={savingAutoSlide}
+            aria-pressed={autoSlideDefaultEnabled}
+            onClick={() => void handleToggleAutoSlideDefault()}
+            className={`inline-flex items-center gap-2 px-3.5 h-10 text-xs sm:text-sm font-medium rounded-lg border transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer ${
+              autoSlideDefaultEnabled
+                ? 'bg-teal-50 border-teal-200 text-teal-900 hover:bg-teal-100'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                autoSlideDefaultEnabled ? 'bg-teal-700' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${
+                  autoSlideDefaultEnabled ? 'translate-x-3.5' : 'translate-x-0.5'
+                }`}
+              />
+            </span>
+            <span>Default Auto-Slide: {autoSlideDefaultEnabled ? 'On' : 'Off'}</span>
+          </button>
+
           {banners.length === 0 && !loading && (
             <button
               type="button"
@@ -194,18 +481,239 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
               className="inline-flex items-center gap-2 px-4 h-10 text-sm font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
             >
               <ImagePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-              Save Default Banners to Database
+              Save Default Banners
             </button>
           )}
+
           <button
             type="button"
-            onClick={openAdd}
-            className="inline-flex items-center gap-2 px-4 h-10 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            disabled={isAtBannerLimit}
+            onClick={openAddBanner}
+            title={
+              isAtBannerLimit
+                ? `Maximum of ${MAX_BANNERS} banners reached. Replace or delete an existing banner first.`
+                : 'Upload a new banner image'
+            }
+            className="inline-flex items-center gap-2 px-4 h-10 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
-            Add Banner
+            {isAtBannerLimit ? `Limit Reached (${MAX_BANNERS}/${MAX_BANNERS})` : 'Add Banner'}
           </button>
         </div>
+      </div>
+
+      {isAtBannerLimit && !showImageForm && (
+        <div
+          role="status"
+          className="p-3.5 bg-amber-50/90 border border-amber-200 rounded-lg text-xs text-amber-950 flex items-start gap-2"
+        >
+          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            You have reached the maximum of <strong>{MAX_BANNERS} banners</strong> (Banners:{' '}
+            {banners.length} / {MAX_BANNERS}). Use <strong>Replace Image</strong> on an existing
+            slide, or delete one to upload a new banner.
+          </span>
+        </div>
+      )}
+
+      {/* Admin-Only Compact Banner Size Guide */}
+      <div className="bg-slate-50/90 border border-slate-200/80 rounded-xl p-4 sm:px-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pb-2.5 border-b border-slate-200/70">
+          <h3 className="text-xs font-semibold text-slate-900">
+            Banner Size Guide (Admin Reference)
+          </h3>
+          <span className="text-[11px] text-slate-500">
+            Keep files lightweight:{' '}
+            <strong className="font-medium text-slate-700">200–500 KB</strong> (JPG / WebP)
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 text-xs">
+          <div className="flex items-start gap-2.5">
+            <Monitor className="w-4 h-4 text-teal-700 mt-0.5 shrink-0" aria-hidden="true" />
+            <div className="text-slate-600 leading-relaxed">
+              <span className="font-semibold text-slate-900">Desktop / Laptop:</span>{' '}
+              <span className="font-mono text-slate-800">1920×600 px</span> or{' '}
+              <span className="font-mono text-slate-800">1600×900 px</span> · Wide landscape (~21:9
+              / 16:9). Keep main subject centered.
+            </div>
+          </div>
+          <div className="flex items-start gap-2.5">
+            <Smartphone className="w-4 h-4 text-teal-700 mt-0.5 shrink-0" aria-hidden="true" />
+            <div className="text-slate-600 leading-relaxed">
+              <span className="font-semibold text-slate-900">Phone / Mobile:</span>{' '}
+              <span className="font-mono text-slate-800">1080×810 px</span> (4:3 exact) or{' '}
+              <span className="font-mono text-slate-800">1080×608 px</span> (16:9 compact
+              landscape).
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Optional Shared Banner Text Card */}
+      <div className="bg-white border border-slate-200/80 rounded-xl p-5">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Type className="w-4 h-4 text-teal-700 shrink-0" aria-hidden="true" />
+              <h3 className="text-sm font-bold text-slate-900">Shared Banner Text</h3>
+              <span className="text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded">
+                100% Optional
+              </span>
+            </div>
+            <p className="text-xs text-slate-500">
+              Leave blank to show clean full-bleed banner images with zero text overlay, or add
+              optional shared text once to apply across all slides.
+            </p>
+          </div>
+
+          {!showSharedTextForm && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {hasAnySharedText && (
+                <button
+                  type="button"
+                  disabled={savingSharedText}
+                  onClick={() => void handleClearSharedText()}
+                  className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                >
+                  Clear Text
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={openSharedTextEditor}
+                className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-teal-900 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                {hasAnySharedText ? 'Edit Shared Banner Text' : 'Add Optional Banner Text'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {showSharedTextForm ? (
+          <form
+            onSubmit={handleSaveSharedText}
+            noValidate
+            className="mt-4 pt-4 border-t border-slate-100 space-y-4"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="md:col-span-2">
+                <label
+                  htmlFor="shared-banner-title"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Banner Headline (Optional)
+                </label>
+                <input
+                  id="shared-banner-title"
+                  type="text"
+                  maxLength={FIELD_LIMITS.bannerTitle}
+                  value={sharedForm.title}
+                  onChange={(e) => setSharedForm((f) => ({ ...f, title: e.target.value }))}
+                  placeholder="Leave blank for image-only banners..."
+                  className="w-full h-10 px-3 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label
+                  htmlFor="shared-banner-subtitle"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Supporting Tagline / Subtitle (Optional)
+                </label>
+                <textarea
+                  id="shared-banner-subtitle"
+                  rows={2}
+                  maxLength={FIELD_LIMITS.bannerSubtitle}
+                  value={sharedForm.subtitle}
+                  onChange={(e) => setSharedForm((f) => ({ ...f, subtitle: e.target.value }))}
+                  placeholder="Optional short notice..."
+                  className="w-full p-3 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600 resize-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="shared-banner-cta-label"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Action Button Label (Optional)
+                </label>
+                <input
+                  id="shared-banner-cta-label"
+                  type="text"
+                  maxLength={FIELD_LIMITS.bannerCtaLabel}
+                  value={sharedForm.ctaLabel}
+                  onChange={(e) => setSharedForm((f) => ({ ...f, ctaLabel: e.target.value }))}
+                  placeholder="e.g., Browse Medicines"
+                  className="w-full h-10 px-3 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="shared-banner-cta-link"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Action Button Link (Optional)
+                </label>
+                <input
+                  id="shared-banner-cta-link"
+                  type="text"
+                  maxLength={FIELD_LIMITS.bannerCtaLink}
+                  value={sharedForm.ctaLink}
+                  onChange={(e) => setSharedForm((f) => ({ ...f, ctaLink: e.target.value }))}
+                  placeholder="#catalog, #location, or https://..."
+                  className="w-full h-10 px-3 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={closeSharedTextEditor}
+                className="px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingSharedText}
+                className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {savingSharedText ? 'Saving...' : 'Save Optional Text'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="mt-3.5 pt-3 border-t border-slate-100">
+            {hasAnySharedText ? (
+              <div className="space-y-1">
+                {activeSharedText.title && (
+                  <p className="text-sm font-semibold text-slate-900">{activeSharedText.title}</p>
+                )}
+                {activeSharedText.subtitle && (
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {activeSharedText.subtitle}
+                  </p>
+                )}
+                {activeSharedText.ctaLabel && activeSharedText.ctaLink && (
+                  <p className="text-xs text-slate-500 pt-0.5">
+                    Button:{' '}
+                    <span className="font-medium text-slate-800">{activeSharedText.ctaLabel}</span>{' '}
+                    <span className="font-mono text-slate-400">({activeSharedText.ctaLink})</span>
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">
+                No banner text set — homepage renders clean, full-bleed banner images only.
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {feedback && (
@@ -226,19 +734,27 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
         </div>
       )}
 
-      {/* Add / Edit Banner Form */}
-      {showForm && (
+      {/* Image-First Add / Replace Banner Form (Image is the ONLY mandatory field) */}
+      {showImageForm && (
         <form
-          onSubmit={handleSubmit}
+          onSubmit={handleSubmitImageForm}
+          noValidate
           className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5"
         >
           <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
-            <h3 className="text-base font-bold text-slate-900">
-              {editingId ? 'Edit Banner' : 'Create New Banner'}
-            </h3>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                {editingBannerId
+                  ? 'Replace Banner Image'
+                  : `Upload Banner Image (Slot ${banners.length + 1} of ${MAX_BANNERS})`}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Upload your banner image below and click save — no heading or text is required.
+              </p>
+            </div>
             <button
               type="button"
-              onClick={closeForm}
+              onClick={closeImageForm}
               aria-label="Close banner form"
               className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
             >
@@ -246,207 +762,377 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="md:col-span-2">
-              <label
-                htmlFor="banner-title"
-                className="block text-xs font-medium text-slate-700 mb-1"
-              >
-                Banner Headline *
-              </label>
-              <input
-                id="banner-title"
-                type="text"
-                required
-                maxLength={FIELD_LIMITS.bannerTitle}
-                value={form.title}
-                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                placeholder="e.g., Fresh Seasonal & Generic Stock Arrived"
-                className="w-full h-10 px-3 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label
-                htmlFor="banner-subtitle"
-                className="block text-xs font-medium text-slate-700 mb-1"
-              >
-                Supporting Announcement Text (Displayed cleanly below photo)
-              </label>
-              <textarea
-                id="banner-subtitle"
-                rows={2}
-                maxLength={FIELD_LIMITS.bannerSubtitle}
-                value={form.subtitle}
-                onChange={(e) => setForm((f) => ({ ...f, subtitle: e.target.value }))}
-                placeholder="Short notice for retail chemists and buyers..."
-                className="w-full p-3 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600 resize-none"
-              />
-            </div>
-
-            {/* Desktop Image URL + Presets */}
-            <div className="space-y-2">
-              <label
-                htmlFor="banner-desktop-url"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Desktop Image URL (16:9 Landscape) *
-              </label>
-              <input
-                id="banner-desktop-url"
-                type="text"
-                required
-                maxLength={FIELD_LIMITS.bannerImageUrl}
-                value={form.desktopImageUrl}
-                onChange={(e) => setForm((f) => ({ ...f, desktopImageUrl: e.target.value }))}
-                placeholder="https://... or built-in banner preset"
-                className="w-full h-10 px-3 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
-              />
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setForm((f) => ({
-                      ...f,
-                      desktopImageUrl: GENERATED_BANNER_ASSETS.pharmacyDesktop,
-                    }))
-                  }
-                  className="px-2.5 py-1 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded cursor-pointer"
-                >
-                  Use Store Shelves Photo
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setForm((f) => ({
-                      ...f,
-                      desktopImageUrl: GENERATED_BANNER_ASSETS.supplyDesktop,
-                    }))
-                  }
-                  className="px-2.5 py-1 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded cursor-pointer"
-                >
-                  Use Warehouse Dispatch Photo
-                </button>
+          {/* Banner Image Upload Controls (Desktop + Optional Phone/Mobile) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {/* Desktop Banner Image */}
+            <div className="space-y-2.5 p-4 bg-slate-50/70 border border-slate-200/80 rounded-xl">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <label
+                    htmlFor="banner-desktop-file"
+                    className="flex items-center gap-1.5 text-xs font-semibold text-slate-900"
+                  >
+                    <Monitor className="w-3.5 h-3.5 text-teal-700" aria-hidden="true" />
+                    Desktop Banner Image *
+                  </label>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    1920×600 or 1600×900 px · Wide landscape (~21:9 / 16:9) · ~200–500 KB
+                  </p>
+                </div>
+                {imageForm.desktopImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setImageForm((f) => ({ ...f, desktopImageUrl: '' }))}
+                    className="text-[11px] font-medium text-slate-500 hover:text-rose-700 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
-              {form.desktopImageUrl && (
-                <div className="aspect-[16/9] rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
-                  <img
-                    src={form.desktopImageUrl}
-                    alt="Desktop banner preview"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
+
+              <label
+                htmlFor="banner-desktop-file"
+                className={`flex items-center justify-center gap-2 w-full px-3.5 py-3 text-xs font-semibold rounded-lg border border-dashed transition-colors ${
+                  uploadingVariant === 'desktop'
+                    ? 'bg-teal-50 border-teal-300 text-teal-800 cursor-wait'
+                    : 'bg-white border-slate-300 text-slate-800 hover:border-teal-600 hover:bg-teal-50/40 cursor-pointer'
+                }`}
+              >
+                {uploadingVariant === 'desktop' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-teal-700" aria-hidden="true" />
+                    Compressing Desktop Image...
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4 text-teal-700" aria-hidden="true" />
+                    {imageForm.desktopImageUrl
+                      ? 'Choose Different Desktop Image'
+                      : 'Select Desktop Banner Image'}
+                  </>
+                )}
+                <input
+                  id="banner-desktop-file"
+                  type="file"
+                  accept="image/*"
+                  disabled={isUploading}
+                  onChange={(e) => void handleFileUpload(e, 'desktop')}
+                  className="sr-only"
+                />
+              </label>
+
+              {imageForm.desktopImageUrl && (
+                <div className="space-y-1">
+                  <div className="aspect-[21/8] rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                    <img
+                      src={imageForm.desktopImageUrl}
+                      alt="Desktop banner preview"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  {imageForm.desktopImageUrl.startsWith('data:image/') && (
+                    <p className="text-[11px] font-medium text-teal-800">
+                      Compressed photo ready (~{estimateDataUrlSizeKb(imageForm.desktopImageUrl)}{' '}
+                      KB) — saves directly to Cloud Firestore.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-1.5 pt-1">
+                <input
+                  id="banner-desktop-url"
+                  type="text"
+                  maxLength={2000}
+                  value={
+                    imageForm.desktopImageUrl.startsWith('data:image/')
+                      ? ''
+                      : imageForm.desktopImageUrl
+                  }
+                  onChange={(e) =>
+                    setImageForm((f) => ({ ...f, desktopImageUrl: e.target.value }))
+                  }
+                  placeholder={
+                    imageForm.desktopImageUrl.startsWith('data:image/')
+                      ? 'Or paste an https:// image URL to replace uploaded photo'
+                      : 'Or paste direct image URL (https://...)'
+                  }
+                  aria-label="Desktop banner image URL"
+                  className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setImageForm((f) => ({
+                        ...f,
+                        desktopImageUrl: GENERATED_BANNER_ASSETS.pharmacyDesktop,
+                      }))
+                    }
+                    className="px-2 py-1 text-[11px] font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded cursor-pointer"
+                  >
+                    Store Shelves Preset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setImageForm((f) => ({
+                        ...f,
+                        desktopImageUrl: GENERATED_BANNER_ASSETS.supplyDesktop,
+                      }))
+                    }
+                    className="px-2 py-1 text-[11px] font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded cursor-pointer"
+                  >
+                    Warehouse Preset
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Phone / Mobile Banner Image (Optional) */}
+            <div className="space-y-2.5 p-4 bg-slate-50/70 border border-slate-200/80 rounded-xl">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <label
+                    htmlFor="banner-mobile-file"
+                    className="flex items-center gap-1.5 text-xs font-semibold text-slate-900"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 text-teal-700" aria-hidden="true" />
+                    Phone / Mobile Banner Image (Optional)
+                  </label>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    1080×810 (4:3) or 1080×608 px (16:9) · Leave blank to reuse Desktop image
+                  </p>
+                </div>
+                {imageForm.mobileImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setImageForm((f) => ({ ...f, mobileImageUrl: '' }))}
+                    className="text-[11px] font-medium text-slate-500 hover:text-rose-700 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              <label
+                htmlFor="banner-mobile-file"
+                className={`flex items-center justify-center gap-2 w-full px-3.5 py-3 text-xs font-semibold rounded-lg border border-dashed transition-colors ${
+                  uploadingVariant === 'mobile'
+                    ? 'bg-teal-50 border-teal-300 text-teal-800 cursor-wait'
+                    : 'bg-white border-slate-300 text-slate-800 hover:border-teal-600 hover:bg-teal-50/40 cursor-pointer'
+                }`}
+              >
+                {uploadingVariant === 'mobile' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-teal-700" aria-hidden="true" />
+                    Compressing Mobile Image...
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4 text-teal-700" aria-hidden="true" />
+                    {imageForm.mobileImageUrl
+                      ? 'Choose Different Mobile Image'
+                      : 'Select Mobile Banner Image'}
+                  </>
+                )}
+                <input
+                  id="banner-mobile-file"
+                  type="file"
+                  accept="image/*"
+                  disabled={isUploading}
+                  onChange={(e) => void handleFileUpload(e, 'mobile')}
+                  className="sr-only"
+                />
+              </label>
+
+              {imageForm.mobileImageUrl && (
+                <div className="space-y-1">
+                  <div className="aspect-[4/3] max-h-40 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                    <img
+                      src={imageForm.mobileImageUrl}
+                      alt="Mobile banner preview"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  {imageForm.mobileImageUrl.startsWith('data:image/') && (
+                    <p className="text-[11px] font-medium text-teal-800">
+                      Compressed photo ready (~{estimateDataUrlSizeKb(imageForm.mobileImageUrl)}{' '}
+                      KB) — saves directly to Cloud Firestore.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-1.5 pt-1">
+                <input
+                  id="banner-mobile-url"
+                  type="text"
+                  maxLength={2000}
+                  value={
+                    imageForm.mobileImageUrl.startsWith('data:image/')
+                      ? ''
+                      : imageForm.mobileImageUrl
+                  }
+                  onChange={(e) =>
+                    setImageForm((f) => ({ ...f, mobileImageUrl: e.target.value }))
+                  }
+                  placeholder={
+                    imageForm.mobileImageUrl.startsWith('data:image/')
+                      ? 'Or paste an https:// image URL to replace uploaded photo'
+                      : 'Or paste direct image URL (https://...)'
+                  }
+                  aria-label="Mobile banner image URL"
+                  className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setImageForm((f) => ({
+                        ...f,
+                        mobileImageUrl: GENERATED_BANNER_ASSETS.pharmacyMobile,
+                      }))
+                    }
+                    className="px-2 py-1 text-[11px] font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded cursor-pointer"
+                  >
+                    Counter Preset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setImageForm((f) => ({
+                        ...f,
+                        mobileImageUrl: GENERATED_BANNER_ASSETS.supplyMobile,
+                      }))
+                    }
+                    className="px-2 py-1 text-[11px] font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded cursor-pointer"
+                  >
+                    Vials & Packs Preset
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Optional Collapsible Text Drawer (Only when adding first banner with no text yet) */}
+          {!editingBannerId && !hasAnySharedText && (
+            <div className="border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                onClick={() => setShowOptionalInlineText((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-teal-800 transition-colors cursor-pointer"
+              >
+                {showOptionalInlineText ? (
+                  <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                Add optional overlay text (Heading, Tagline, Button — completely optional)
+              </button>
+
+              {showOptionalInlineText && (
+                <div className="mt-3 p-4 bg-slate-50/80 border border-slate-200/80 rounded-xl grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="md:col-span-2">
+                    <label
+                      htmlFor="inline-banner-title"
+                      className="block text-xs font-medium text-slate-700 mb-1"
+                    >
+                      Headline (Optional)
+                    </label>
+                    <input
+                      id="inline-banner-title"
+                      type="text"
+                      maxLength={FIELD_LIMITS.bannerTitle}
+                      value={inlineOptionalText.title}
+                      onChange={(e) =>
+                        setInlineOptionalText((f) => ({ ...f, title: e.target.value }))
+                      }
+                      placeholder="Leave blank to display image only"
+                      className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label
+                      htmlFor="inline-banner-subtitle"
+                      className="block text-xs font-medium text-slate-700 mb-1"
+                    >
+                      Tagline / Subtitle (Optional)
+                    </label>
+                    <textarea
+                      id="inline-banner-subtitle"
+                      rows={2}
+                      maxLength={FIELD_LIMITS.bannerSubtitle}
+                      value={inlineOptionalText.subtitle}
+                      onChange={(e) =>
+                        setInlineOptionalText((f) => ({ ...f, subtitle: e.target.value }))
+                      }
+                      placeholder="Optional short notice..."
+                      className="w-full p-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 resize-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="inline-banner-cta-label"
+                      className="block text-xs font-medium text-slate-700 mb-1"
+                    >
+                      Button Label (Optional)
+                    </label>
+                    <input
+                      id="inline-banner-cta-label"
+                      type="text"
+                      maxLength={FIELD_LIMITS.bannerCtaLabel}
+                      value={inlineOptionalText.ctaLabel}
+                      onChange={(e) =>
+                        setInlineOptionalText((f) => ({ ...f, ctaLabel: e.target.value }))
+                      }
+                      placeholder="e.g., Browse Medicines"
+                      className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="inline-banner-cta-link"
+                      className="block text-xs font-medium text-slate-700 mb-1"
+                    >
+                      Button Link (Optional)
+                    </label>
+                    <input
+                      id="inline-banner-cta-link"
+                      type="text"
+                      maxLength={FIELD_LIMITS.bannerCtaLink}
+                      value={inlineOptionalText.ctaLink}
+                      onChange={(e) =>
+                        setInlineOptionalText((f) => ({ ...f, ctaLink: e.target.value }))
+                      }
+                      placeholder="#catalog, #location, or https://..."
+                      className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                    />
+                  </div>
                 </div>
               )}
             </div>
+          )}
 
-            {/* Mobile Image URL + Presets */}
-            <div className="space-y-2">
-              <label
-                htmlFor="banner-mobile-url"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Mobile Image URL (4:3 Compact) *
-              </label>
-              <input
-                id="banner-mobile-url"
-                type="text"
-                required
-                maxLength={FIELD_LIMITS.bannerImageUrl}
-                value={form.mobileImageUrl}
-                onChange={(e) => setForm((f) => ({ ...f, mobileImageUrl: e.target.value }))}
-                placeholder="https://... or built-in mobile preset"
-                className="w-full h-10 px-3 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
-              />
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setForm((f) => ({
-                      ...f,
-                      mobileImageUrl: GENERATED_BANNER_ASSETS.pharmacyMobile,
-                    }))
-                  }
-                  className="px-2.5 py-1 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded cursor-pointer"
-                >
-                  Use Medicine Counter Photo
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setForm((f) => ({
-                      ...f,
-                      mobileImageUrl: GENERATED_BANNER_ASSETS.supplyMobile,
-                    }))
-                  }
-                  className="px-2.5 py-1 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded cursor-pointer"
-                >
-                  Use Vials & Packs Photo
-                </button>
-              </div>
-              {form.mobileImageUrl && (
-                <div className="aspect-[4/3] max-h-44 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
-                  <img
-                    src={form.mobileImageUrl}
-                    alt="Mobile banner preview"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              )}
-            </div>
-
-            <div>
-              <label
-                htmlFor="banner-cta-label"
-                className="block text-xs font-medium text-slate-700 mb-1"
-              >
-                Button Label (Optional)
-              </label>
-              <input
-                id="banner-cta-label"
-                type="text"
-                maxLength={FIELD_LIMITS.bannerCtaLabel}
-                value={form.ctaLabel}
-                onChange={(e) => setForm((f) => ({ ...f, ctaLabel: e.target.value }))}
-                placeholder="e.g., Browse Medicines"
-                className="w-full h-10 px-3 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="banner-cta-link"
-                className="block text-xs font-medium text-slate-700 mb-1"
-              >
-                Button Target Link (Optional)
-              </label>
-              <input
-                id="banner-cta-link"
-                type="text"
-                maxLength={FIELD_LIMITS.bannerCtaLink}
-                value={form.ctaLink}
-                onChange={(e) => setForm((f) => ({ ...f, ctaLink: e.target.value }))}
-                placeholder="#catalog, #location, or https://..."
-                className="w-full h-10 px-3 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
-              />
-            </div>
-
+          {/* Display Order, Visibility & One-Click Save */}
+          <div className="flex flex-wrap items-end gap-5 pt-1">
             <div>
               <label
                 htmlFor="banner-order"
                 className="block text-xs font-medium text-slate-700 mb-1"
               >
-                Display Order (0 – 999)
+                Slide Order
               </label>
               <input
                 id="banner-order"
                 type="number"
                 min="0"
                 max="999"
-                value={form.sortOrder}
-                onChange={(e) => setForm((f) => ({ ...f, sortOrder: e.target.value }))}
-                className="w-32 h-10 px-3 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
+                value={imageForm.sortOrder}
+                onChange={(e) => setImageForm((f) => ({ ...f, sortOrder: e.target.value }))}
+                className="w-24 h-10 px-3 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
               />
             </div>
 
@@ -455,9 +1141,9 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
               <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
                 <button
                   type="button"
-                  onClick={() => setForm((f) => ({ ...f, active: true }))}
+                  onClick={() => setImageForm((f) => ({ ...f, active: true }))}
                   className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                    form.active
+                    imageForm.active
                       ? 'bg-white text-teal-800 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
@@ -466,9 +1152,9 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setForm((f) => ({ ...f, active: false }))}
+                  onClick={() => setImageForm((f) => ({ ...f, active: false }))}
                   className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                    !form.active
+                    !imageForm.active
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
@@ -477,28 +1163,32 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
                 </button>
               </div>
             </div>
-          </div>
 
-          <div className="pt-2 flex items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={closeForm}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-5 py-2 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
-            >
-              {saving ? 'Saving...' : editingId ? 'Save Changes' : 'Create Banner'}
-            </button>
+            <div className="flex items-center gap-2.5 ml-auto">
+              <button
+                type="button"
+                onClick={closeImageForm}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || isUploading}
+                className="px-5 py-2 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {saving
+                  ? 'Saving...'
+                  : editingBannerId
+                    ? 'Save Banner Image'
+                    : 'Upload Banner'}
+              </button>
+            </div>
           </div>
         </form>
       )}
 
-      {/* Existing Banners List */}
+      {/* Existing Banner Slides List */}
       <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading banners...</div>
@@ -508,42 +1198,61 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
               Using built-in storefront banners
             </p>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Add a custom banner above or click "Save Default Banners to Database" to manage and
-              toggle the homepage carousel directly from Firestore.
+              Click "Add Banner" above to upload your own banner image in one step (no text
+              required), or click "Save Default Banners" to start from presets.
             </p>
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {banners.map((banner) => {
+            {banners.map((banner, idx) => {
               const isBusy = busyId === banner.id;
               const isConfirming = confirmDeleteId === banner.id;
+              const hasSeparateMobile =
+                Boolean(banner.mobileImageUrl) &&
+                banner.mobileImageUrl !== banner.desktopImageUrl;
               return (
                 <div
                   key={banner.id}
                   className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                 >
-                  <div className="flex items-start gap-4 min-w-0 flex-1">
-                    <div className="w-28 aspect-[16/9] rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
-                      <img
-                        src={banner.desktopImageUrl || banner.mobileImageUrl}
-                        alt={banner.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
+                  <div className="flex items-center gap-4 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="w-28 sm:w-32 aspect-[16/9] rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
+                        <img
+                          src={banner.desktopImageUrl || banner.mobileImageUrl}
+                          alt={`Banner Slide ${idx + 1} desktop`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      {hasSeparateMobile && (
+                        <div className="w-14 aspect-[4/3] rounded-md overflow-hidden bg-slate-100 border border-slate-200 hidden sm:block">
+                          <img
+                            src={banner.mobileImageUrl}
+                            alt={`Banner Slide ${idx + 1} mobile`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      )}
                     </div>
+
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-semibold text-slate-900">{banner.title}</h3>
+                        <h3 className="text-sm font-semibold text-slate-900">
+                          Banner Slide #{idx + 1}
+                        </h3>
                         <span className="text-xs font-mono text-slate-400">
                           Order #{banner.sortOrder}
                         </span>
                       </div>
-                      {banner.subtitle && (
-                        <p className="text-xs text-slate-500 mt-1 line-clamp-2">
-                          {banner.subtitle}
-                        </p>
-                      )}
-                      <p className="text-xs text-slate-400 mt-1">
+                      <p className="text-xs text-slate-500 mt-1">
+                        {hasSeparateMobile
+                          ? 'Separate Desktop & Phone images'
+                          : 'Single responsive banner image'}
+                        <span className="mx-1.5 text-slate-300" aria-hidden="true">
+                          ·
+                        </span>
                         {banner.active ? 'Visible on homepage' : 'Hidden from homepage'}
                       </p>
                     </div>
@@ -576,11 +1285,11 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => openEdit(banner)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                      onClick={() => openReplaceBannerImage(banner)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                     >
-                      <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                      Edit
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                      Replace Image
                     </button>
 
                     {isConfirming ? (
@@ -588,7 +1297,7 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => void handleDelete(banner)}
+                          onClick={() => void handleDelete(banner, idx)}
                           className="px-3 py-1.5 text-xs font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg cursor-pointer"
                         >
                           Confirm Delete
@@ -606,7 +1315,7 @@ export function BannersManager({ banners, loading }: BannersManagerProps) {
                         type="button"
                         disabled={isBusy}
                         onClick={() => setConfirmDeleteId(banner.id)}
-                        aria-label={`Delete banner ${banner.title}`}
+                        aria-label={`Delete Banner Slide ${idx + 1}`}
                         className="w-8 h-8 inline-flex items-center justify-center text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" aria-hidden="true" />

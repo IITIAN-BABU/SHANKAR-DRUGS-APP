@@ -50,6 +50,11 @@ service cloud.firestore {
           'latitude',
           'longitude',
           'locationLocked',
+          'bannerAutoSlideDefault',
+          'bannerTitle',
+          'bannerSubtitle',
+          'bannerCtaLabel',
+          'bannerCtaLink',
           'businessHours',
           'orderNote',
           'updatedAt'
@@ -66,6 +71,11 @@ service cloud.firestore {
         (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
         (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
         (!('locationLocked' in data) || data.locationLocked is bool) &&
+        (!('bannerAutoSlideDefault' in data) || data.bannerAutoSlideDefault is bool) &&
+        (!('bannerTitle' in data) || (data.bannerTitle is string && data.bannerTitle.size() <= 120)) &&
+        (!('bannerSubtitle' in data) || (data.bannerSubtitle is string && data.bannerSubtitle.size() <= 220)) &&
+        (!('bannerCtaLabel' in data) || (data.bannerCtaLabel is string && data.bannerCtaLabel.size() <= 40)) &&
+        (!('bannerCtaLink' in data) || (data.bannerCtaLink is string && data.bannerCtaLink.size() <= 500)) &&
         (!('businessHours' in data) || (data.businessHours is string && data.businessHours.size() <= 120)) &&
         (!('orderNote' in data) || (data.orderNote is string && data.orderNote.size() <= 300)) &&
         data.updatedAt is timestamp && data.updatedAt == request.time;
@@ -110,7 +120,6 @@ service cloud.firestore {
 
     function isValidBanner(data) {
       return data.keys().hasAll([
-          'title',
           'desktopImageUrl',
           'mobileImageUrl',
           'active',
@@ -130,10 +139,11 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ]) &&
-        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        (!('title' in data) || (data.title is string && data.title.size() <= 120)) &&
         (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 220)) &&
-        data.desktopImageUrl is string && data.desktopImageUrl.size() <= 1000 &&
-        data.mobileImageUrl is string && data.mobileImageUrl.size() <= 1000 &&
+        data.desktopImageUrl is string && data.desktopImageUrl.size() <= 500000 &&
+        data.mobileImageUrl is string && data.mobileImageUrl.size() <= 500000 &&
+        (data.desktopImageUrl.size() >= 1 || data.mobileImageUrl.size() >= 1) &&
         (!('ctaLabel' in data) || (data.ctaLabel is string && data.ctaLabel.size() <= 40)) &&
         (!('ctaLink' in data) || (data.ctaLink is string && data.ctaLink.size() <= 500)) &&
         data.active is bool &&

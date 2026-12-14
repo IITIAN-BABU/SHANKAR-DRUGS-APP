@@ -1,6 +1,8 @@
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Database,
   Edit3,
   Plus,
@@ -34,10 +36,13 @@ interface MedicinesManagerProps {
 
 const CUSTOM_OPTION_VALUE = '__custom__';
 const FALLBACK_OPTION = 'Other';
+const ADMIN_DEFAULT_DISPLAY_LIMIT = 10;
 const HIDDEN_CATEGORIES_STORAGE_KEY = 'shankar_drugs_hidden_categories_v1';
 const HIDDEN_UNITS_STORAGE_KEY = 'shankar_drugs_hidden_pack_units_v1';
 const DEFAULT_CATEGORY_SET = new Set<string>(MEDICINE_CATEGORIES);
 const DEFAULT_UNIT_SET = new Set<string>(PACK_UNITS);
+
+type AdminStockFilter = 'all' | 'in' | 'out';
 
 interface MedicineFormState {
   name: string;
@@ -80,6 +85,9 @@ function loadHiddenDefaults(storageKey: string, allowedDefaults: Set<string>): s
 
 export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) {
   const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('All');
+  const [stockFilter, setStockFilter] = useState<AdminStockFilter>('all');
+  const [showAllMedicines, setShowAllMedicines] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showOptionsManager, setShowOptionsManager] = useState(false);
   const [editingMedicine, setEditingMedicine] = useState<Medicine | null>(null);
@@ -143,14 +151,6 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showForm, saving]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return medicines;
-    return medicines.filter((m) =>
-      `${m.name} ${m.brand} ${m.salt} ${m.category} ${m.packUnit}`.toLowerCase().includes(q),
-    );
-  }, [medicines, search]);
-
   const demoMedicines = useMemo(
     () =>
       medicines.filter((m) => Boolean(m.isDemo) || m.id.startsWith(DEMO_MEDICINE_ID_PREFIX)),
@@ -196,6 +196,56 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
     });
     return counts;
   }, [medicines]);
+
+  const activeCategoryFilter =
+    categoryFilter === 'All' || allAvailableCategories.includes(categoryFilter)
+      ? categoryFilter
+      : 'All';
+
+  const normalizedSearch = search.trim().toLowerCase();
+
+  // Search & filter across ALL medicines in Cloud Firestore
+  const filtered = useMemo(() => {
+    return medicines.filter((m) => {
+      if (stockFilter === 'in' && !m.inStock) return false;
+      if (stockFilter === 'out' && m.inStock) return false;
+      if (
+        activeCategoryFilter !== 'All' &&
+        (m.category?.trim() || FALLBACK_OPTION).toLowerCase() !==
+          activeCategoryFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      if (!normalizedSearch) return true;
+      return `${m.name} ${m.brand} ${m.salt} ${m.category} ${m.packUnit}`
+        .toLowerCase()
+        .includes(normalizedSearch);
+    });
+  }, [medicines, stockFilter, activeCategoryFilter, normalizedSearch]);
+
+  const isDefaultUnfiltered =
+    normalizedSearch === '' && activeCategoryFilter === 'All' && stockFilter === 'all';
+
+  const displayedMedicines = useMemo(() => {
+    if (!isDefaultUnfiltered || showAllMedicines) {
+      return filtered;
+    }
+    return filtered.slice(0, ADMIN_DEFAULT_DISPLAY_LIMIT);
+  }, [filtered, isDefaultUnfiltered, showAllMedicines]);
+
+  const canToggleShowAll = isDefaultUnfiltered && filtered.length > ADMIN_DEFAULT_DISPLAY_LIMIT;
+
+  const adminSummaryText = useMemo(() => {
+    if (medicines.length === 0) return '';
+    if (!isDefaultUnfiltered) {
+      return `Showing ${filtered.length} matching ${
+        filtered.length === 1 ? 'medicine' : 'medicines'
+      } out of ${medicines.length} total`;
+    }
+    return `Showing ${displayedMedicines.length} of ${filtered.length} ${
+      filtered.length === 1 ? 'medicine' : 'medicines'
+    }`;
+  }, [medicines.length, isDefaultUnfiltered, filtered.length, displayedMedicines.length]);
 
   // --- Pack / Unit Lists & Counts ---
   const activeDefaultUnits = useMemo(() => {
@@ -664,7 +714,7 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
   return (
     <div className="space-y-6">
       {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="relative flex-1 max-w-md">
           <Search
             className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -674,10 +724,20 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter medicines by name, brand, or salt..."
+            placeholder={`Search all ${medicines.length > 0 ? medicines.length : ''} medicines by name, brand, salt, or category...`}
             aria-label="Filter admin medicines"
-            className="w-full h-10 pl-10 pr-4 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+            className="w-full h-10 pl-10 pr-9 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Clear admin search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -970,24 +1030,125 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
 
       {/* Medicines List / Table */}
       <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden">
+        {/* Compact Filter Bar & Summary */}
+        {!loading && medicines.length > 0 && (
+          <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200/80 bg-slate-50/60 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                value={activeCategoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                aria-label="Filter medicines by category"
+                className="h-9 px-3 text-xs sm:text-sm text-slate-800 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600 cursor-pointer"
+              >
+                <option value="All">All Categories ({medicines.length})</option>
+                {allAvailableCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat} ({categoryCounts[cat] ?? 0})
+                  </option>
+                ))}
+              </select>
+
+              <div
+                role="group"
+                aria-label="Filter medicines by stock status"
+                className="inline-flex items-center p-0.5 bg-white border border-slate-200 rounded-lg"
+              >
+                {(
+                  [
+                    { id: 'all', label: 'All Stock' },
+                    { id: 'in', label: 'Stock In' },
+                    { id: 'out', label: 'Stock Out' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setStockFilter(opt.id)}
+                    className={`px-3 h-8 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      stockFilter === opt.id
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {!isDefaultUnfiltered && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setCategoryFilter('All');
+                    setStockFilter('all');
+                  }}
+                  className="px-2.5 h-9 text-xs font-medium text-teal-800 hover:bg-teal-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  Clear Filters
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 text-xs text-slate-600">
+              <span className="tabular-nums">{adminSummaryText}</span>
+              {canToggleShowAll && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllMedicines((prev) => !prev)}
+                  className="inline-flex items-center gap-1 px-3 h-8 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {showAllMedicines ? (
+                    <>
+                      <ChevronUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      Show Less
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      Show All ({filtered.length})
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading medicines...</div>
         ) : filtered.length === 0 ? (
           <div className="p-10 text-center">
             <p className="text-sm font-semibold text-slate-900 mb-1">
-              {medicines.length === 0 ? 'No medicines added yet' : 'No medicines match your search'}
+              {medicines.length === 0
+                ? 'No medicines added yet'
+                : 'No medicines match your search or filters'}
             </p>
             <p className="text-xs text-slate-500">
               {medicines.length === 0
                 ? 'Click "Add Medicine" or "Add 50 Sample Medicines" to populate your live catalog.'
-                : 'Try clearing the search input.'}
+                : 'Try clearing the search input or resetting your category and stock filters.'}
             </p>
+            {medicines.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setCategoryFilter('All');
+                  setStockFilter('all');
+                }}
+                className="mt-4 px-4 py-2 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-lg transition-colors cursor-pointer"
+              >
+                Reset Filters
+              </button>
+            )}
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
-            {filtered.map((med) => {
-              const isBusy = busyId === med.id;
-              const isConfirming = confirmDeleteId === med.id;
+          <>
+            <div className="divide-y divide-slate-100">
+              {displayedMedicines.map((med) => {
+                const isBusy = busyId === med.id;
+                const isConfirming = confirmDeleteId === med.id;
               const isEditingThis = editingMedicine?.id === med.id && showForm;
               const isDemoItem = Boolean(med.isDemo) || med.id.startsWith(DEMO_MEDICINE_ID_PREFIX);
               return (
@@ -1093,7 +1254,31 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
                 </div>
               );
             })}
-          </div>
+            </div>
+
+            {canToggleShowAll && (
+              <div className="px-4 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs text-slate-600 tabular-nums">{adminSummaryText}</p>
+                <button
+                  type="button"
+                  onClick={() => setShowAllMedicines((prev) => !prev)}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 h-9 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer self-start sm:self-auto"
+                >
+                  {showAllMedicines ? (
+                    <>
+                      <ChevronUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      Show Less (First {ADMIN_DEFAULT_DISPLAY_LIMIT})
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      Show All ({filtered.length} Medicines)
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
 

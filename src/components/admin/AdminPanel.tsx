@@ -2,6 +2,7 @@ import { signOut, type User } from 'firebase/auth';
 import { Image, LogOut, Pill, Settings } from 'lucide-react';
 import { useState } from 'react';
 import type { AdminTab, Banner, Medicine, StoreSettings } from '../../types';
+import { MAX_BANNERS } from '../../lib/constants';
 import { auth } from '../../lib/firebase';
 import { AdminAuthGate } from './AdminAuthGate';
 import { BannersManager } from './BannersManager';
@@ -99,7 +100,9 @@ export function AdminPanel({
         >
           <Image className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>Banners</span>
-          <span className="font-mono text-xs text-slate-400">({banners.length})</span>
+          <span className="font-mono text-xs text-slate-400">
+            ({banners.length}/{MAX_BANNERS})
+          </span>
         </button>
 
         <button
@@ -123,7 +126,9 @@ export function AdminPanel({
         {activeTab === 'medicines' && (
           <MedicinesManager medicines={medicines} loading={loadingMedicines} />
         )}
-        {activeTab === 'banners' && <BannersManager banners={banners} loading={loadingBanners} />}
+        {activeTab === 'banners' && (
+          <BannersManager banners={banners} loading={loadingBanners} settings={settings} />
+        )}
         {activeTab === 'settings' && <StoreSettingsManager settings={settings} />}
       </div>
     </main>
