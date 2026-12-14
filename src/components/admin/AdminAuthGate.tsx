@@ -18,6 +18,7 @@ export function AdminAuthGate({ authReady, businessName }: AdminAuthGateProps) {
 
   const handleEmailSignIn = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg(null);
 
     const trimmedEmail = email.trim();
@@ -98,11 +99,13 @@ export function AdminAuthGate({ authReady, businessName }: AdminAuthGateProps) {
             id="admin-email"
             type="email"
             autoComplete="email"
+            maxLength={254}
+            disabled={submitting}
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="admin@shankardrugs.com"
-            className="w-full h-11 px-3.5 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
+            className="w-full h-11 px-3.5 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 disabled:opacity-60"
           />
         </div>
 
@@ -117,11 +120,13 @@ export function AdminAuthGate({ authReady, businessName }: AdminAuthGateProps) {
             id="admin-password"
             type="password"
             autoComplete="current-password"
+            maxLength={128}
+            disabled={submitting}
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Enter password"
-            className="w-full h-11 px-3.5 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15"
+            className="w-full h-11 px-3.5 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600 focus:ring-2 focus:ring-teal-600/15 disabled:opacity-60"
           />
         </div>
 

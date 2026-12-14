@@ -1,3 +1,5 @@
+import { ALLOWED_IMAGE_MIME_TYPES, hasValidImageMagicBytes } from './sanitize';
+
 const MAX_SOURCE_FILE_BYTES = 15 * 1024 * 1024; // 15 MB raw input cap
 
 export interface CompressedBannerImage {
@@ -70,11 +72,14 @@ export async function compressBannerImageToDataUrl(
   file: File,
   variant: 'desktop' | 'mobile',
 ): Promise<CompressedBannerImage> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Please select a valid image file (JPG, PNG, or WebP).');
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(file.type)) {
+    throw new Error('Only JPG, PNG, and WebP images are supported.');
   }
   if (file.size > MAX_SOURCE_FILE_BYTES) {
     throw new Error('Selected image is too large (max 15 MB). Please choose a smaller photo.');
+  }
+  if (!(await hasValidImageMagicBytes(file))) {
+    throw new Error('The selected file is not a valid JPG, PNG, or WebP image.');
   }
 
   const img = await loadFileAsImage(file);
@@ -134,11 +139,14 @@ export async function compressBannerImageToDataUrl(
  * for direct storage in Cloud Firestore without Firebase Storage.
  */
 export async function compressAppLogoToDataUrl(file: File): Promise<CompressedBannerImage> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Please select a valid image file (PNG, JPG, or WebP).');
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(file.type)) {
+    throw new Error('Only PNG, JPG, and WebP images are supported for the App Logo.');
   }
   if (file.size > MAX_SOURCE_FILE_BYTES) {
     throw new Error('Selected logo is too large (max 15 MB). Please choose a smaller image.');
+  }
+  if (!(await hasValidImageMagicBytes(file))) {
+    throw new Error('The selected file is not a valid PNG, JPG, or WebP image.');
   }
 
   const img = await loadFileAsImage(file);

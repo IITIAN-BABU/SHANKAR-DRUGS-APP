@@ -13,6 +13,7 @@ import {
 import { useMemo, useState } from 'react';
 import type { CartItem, Medicine, StoreSettings } from '../types';
 import { MEDICINE_CATEGORIES } from '../lib/constants';
+import { sanitizeSearchQuery } from '../lib/sanitize';
 import { buildDirectWhatsAppUrl } from '../lib/whatsapp';
 
 interface MedicineCatalogProps {
@@ -65,7 +66,8 @@ export function MedicineCatalog({
 
   const activeCategoryFilter = categories.includes(categoryFilter) ? categoryFilter : 'All';
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const sanitizedQuery = sanitizeSearchQuery(searchQuery);
+  const normalizedQuery = sanitizedQuery.toLowerCase();
   const isSearchingAdmin =
     normalizedQuery === 'admin' ||
     normalizedQuery === 'owner' ||
@@ -136,7 +138,7 @@ export function MedicineCatalog({
       if (activeCategoryFilter !== 'All') {
         return `Showing ${filteredMedicines.length}${stockSuffix} ${
           filteredMedicines.length === 1 ? 'result' : 'results'
-        } in ${activeCategoryFilter} for "${searchQuery.trim()}"`;
+        } in ${activeCategoryFilter} for "${sanitizedQuery}"`;
       }
       return `Found ${filteredMedicines.length}${stockSuffix} ${
         filteredMedicines.length === 1 ? 'medicine' : 'medicines'
@@ -152,10 +154,10 @@ export function MedicineCatalog({
     medicines.length,
     stockInOnly,
     normalizedQuery,
+    sanitizedQuery,
     activeCategoryFilter,
     filteredMedicines.length,
     displayedMedicines.length,
-    searchQuery,
   ]);
 
   return (
@@ -204,6 +206,7 @@ export function MedicineCatalog({
               />
               <input
                 type="search"
+                maxLength={120}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={`Search all ${medicines.length > 0 ? medicines.length : ''} medicines by name, brand/company, or salt...`}
@@ -336,7 +339,7 @@ export function MedicineCatalog({
             </p>
             <p className="text-sm text-slate-500 mb-4">
               {activeCategoryFilter !== 'All' && normalizedQuery
-                ? `No results for "${searchQuery.trim()}" in ${activeCategoryFilter}. Try searching across All categories.`
+                ? `No results for "${sanitizedQuery}" in ${activeCategoryFilter}. Try searching across All categories.`
                 : 'Try a different medicine name, brand, salt composition, or reset your active filters.'}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2.5">

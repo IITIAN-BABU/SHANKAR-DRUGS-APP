@@ -10,6 +10,7 @@ import {
 } from '@vis.gl/react-google-maps';
 import { useEffect, useState } from 'react';
 import { buildCoordQuery, buildGoogleMapsDirectionsUrl, roundCoord } from '../lib/location';
+import { sanitizeSafeHref } from '../lib/sanitize';
 
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() ?? '';
 
@@ -164,7 +165,7 @@ export function StoreMapView({
     lng <= 180;
 
   const resolvedDirections =
-    directionsUrl?.trim() ||
+    sanitizeSafeHref(directionsUrl) ||
     (hasValidCoords
       ? buildGoogleMapsDirectionsUrl(lat, lng)
       : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fallbackQuery)}`);

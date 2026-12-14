@@ -6,6 +6,7 @@ import {
   resolveStoreCoordinates,
 } from '../lib/location';
 import { buildDirectWhatsAppUrl } from '../lib/whatsapp';
+import { sanitizeSafeHref, sanitizeSafeTelHref } from '../lib/sanitize';
 import { StoreMapView } from './StoreMapView';
 
 interface StoreLocationSectionProps {
@@ -16,12 +17,13 @@ export function StoreLocationSection({ settings }: StoreLocationSectionProps) {
   const resolvedCoords = resolveStoreCoordinates(settings);
   const fallbackQuery =
     settings.mapEmbedQuery?.trim() || `${settings.address}, ${settings.pinCode}`;
+  const safeCustomMapLink = sanitizeSafeHref(settings.mapLink);
   const directionsUrl =
-    settings.mapLink?.trim() ||
+    safeCustomMapLink ||
     (resolvedCoords
       ? buildGoogleMapsDirectionsUrl(resolvedCoords.lat, resolvedCoords.lng)
       : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fallbackQuery)}`);
-  const telHref = `tel:${settings.phoneNumber.replace(/[^0-9+]/g, '')}`;
+  const telHref = sanitizeSafeTelHref(settings.phoneNumber);
   const directWhatsappUrl = buildDirectWhatsAppUrl(settings);
 
   return (
@@ -82,9 +84,13 @@ export function StoreLocationSection({ settings }: StoreLocationSectionProps) {
                   <dt className="text-xs font-medium text-slate-500">Phone & WhatsApp Desk</dt>
                   <dd className="mt-0.5 space-y-0.5 font-mono tabular-nums text-slate-900">
                     <div>
-                      <a href={telHref} className="hover:text-teal-800 hover:underline">
-                        {settings.phoneNumber}
-                      </a>
+                      {telHref ? (
+                        <a href={telHref} className="hover:text-teal-800 hover:underline">
+                          {settings.phoneNumber}
+                        </a>
+                      ) : (
+                        <span>{settings.phoneNumber}</span>
+                      )}
                     </div>
                     <div className="text-xs text-slate-500 font-sans">
                       WhatsApp:{' '}

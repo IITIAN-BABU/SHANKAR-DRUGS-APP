@@ -1,6 +1,8 @@
 import { Download, MoreVertical, PlusSquare, Share, WifiOff, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { useOnlineStatus } from '../hooks/usePWAInstall';
+import { FIELD_LIMITS } from '../lib/constants';
+import { sanitizeImageUrl } from '../lib/sanitize';
 
 interface PWAInstallModalProps {
   open: boolean;
@@ -28,7 +30,7 @@ export function PWAInstallModal({
 
   if (!open) return null;
 
-  const iconSrc = appLogoUrl?.trim() || '/pwa-192x192.png';
+  const iconSrc = sanitizeImageUrl(appLogoUrl, FIELD_LIMITS.appLogoUrl) || '/pwa-192x192.png';
 
   return (
     <div
@@ -158,7 +160,7 @@ export function MobileInstallPromptBar({
 }: MobileInstallPromptBarProps) {
   if (!visible) return null;
 
-  const iconSrc = appLogoUrl?.trim() || '/pwa-192x192.png';
+  const iconSrc = sanitizeImageUrl(appLogoUrl, FIELD_LIMITS.appLogoUrl) || '/pwa-192x192.png';
 
   return (
     <div

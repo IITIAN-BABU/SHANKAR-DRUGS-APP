@@ -1,7 +1,8 @@
 import type { CartItem, StoreSettings } from '../types';
+import { sanitizeText } from './sanitize';
 
 export function sanitizeWhatsappDigits(rawNumber: string): string {
-  const digits = rawNumber.replace(/[^0-9]/g, '');
+  const digits = (rawNumber ?? '').replace(/[^0-9]/g, '').slice(0, 15);
   if (digits.length === 10) {
     return `91${digits}`;
   }
@@ -20,7 +21,11 @@ export function formatWhatsAppOrderMessage(
   buyer?: BuyerDetails,
 ): string {
   const lines: string[] = [];
-  lines.push(`Hello *${settings.businessName}* (${settings.address} - ${settings.pinCode}),`);
+  const safeBusinessName = sanitizeText(settings.businessName, 120) || 'Shankar Drugs';
+  const safeAddress = sanitizeText(settings.address, 240);
+  const safePin = sanitizeText(settings.pinCode, 12);
+
+  lines.push(`Hello *${safeBusinessName}* (${safeAddress} - ${safePin}),`);
   lines.push('');
   lines.push('I would like to inquire / place a wholesale medicine order:');
   lines.push('');
@@ -30,17 +35,22 @@ export function formatWhatsAppOrderMessage(
 
   items.forEach((item, index) => {
     const { medicine, quantity } = item;
+    const safeQty = Math.max(1, Math.min(9999, Math.round(quantity)));
     const ratePart =
-      typeof medicine.mrp === 'number' && medicine.mrp > 0
+      typeof medicine.mrp === 'number' && Number.isFinite(medicine.mrp) && medicine.mrp > 0
         ? ` | MRP: Rs.${medicine.mrp.toFixed(2)}`
         : '';
-    if (typeof medicine.mrp === 'number' && medicine.mrp > 0) {
-      estimatedMrpTotal += medicine.mrp * quantity;
+    if (typeof medicine.mrp === 'number' && Number.isFinite(medicine.mrp) && medicine.mrp > 0) {
+      estimatedMrpTotal += medicine.mrp * safeQty;
       hasAnyMrp = true;
     }
-    const saltPart = medicine.salt ? ` [${medicine.salt}]` : '';
+    const safeName = sanitizeText(medicine.name, 140);
+    const safeBrand = sanitizeText(medicine.brand, 100);
+    const safeSalt = sanitizeText(medicine.salt, 200);
+    const safeUnit = sanitizeText(medicine.packUnit, 40);
+    const saltPart = safeSalt ? ` [${safeSalt}]` : '';
     lines.push(
-      `${index + 1}. *${medicine.name}* (${medicine.brand})${saltPart} — *Qty: ${quantity}* x ${medicine.packUnit}${ratePart}`,
+      `${index + 1}. *${safeName}* (${safeBrand})${saltPart} — *Qty: ${safeQty}* x ${safeUnit}${ratePart}`,
     );
   });
 
@@ -50,14 +60,18 @@ export function formatWhatsAppOrderMessage(
     lines.push(`Est. MRP Value (indicative): Rs.${estimatedMrpTotal.toFixed(2)}`);
   }
 
-  if (buyer?.shopName.trim()) {
-    lines.push(`Chemist / Shop: ${buyer.shopName.trim()}`);
+  const safeShop = sanitizeText(buyer?.shopName, 100);
+  const safeBuyer = sanitizeText(buyer?.buyerName, 80);
+  const safeNotes = sanitizeText(buyer?.notes, 200, { multiline: true });
+
+  if (safeShop) {
+    lines.push(`Chemist / Shop: ${safeShop}`);
   }
-  if (buyer?.buyerName.trim()) {
-    lines.push(`Contact Name: ${buyer.buyerName.trim()}`);
+  if (safeBuyer) {
+    lines.push(`Contact Name: ${safeBuyer}`);
   }
-  if (buyer?.notes.trim()) {
-    lines.push(`Notes: ${buyer.notes.trim()}`);
+  if (safeNotes) {
+    lines.push(`Notes: ${safeNotes}`);
   }
 
   lines.push('');
@@ -68,10 +82,14 @@ export function formatWhatsAppOrderMessage(
 
 export function buildWhatsAppUrl(whatsappNumber: string, message: string): string {
   const digits = sanitizeWhatsappDigits(whatsappNumber);
+  if (!digits) {
+    return 'https://wa.me/';
+  }
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
 export function buildDirectWhatsAppUrl(settings: StoreSettings): string {
-  const msg = `Hello ${settings.businessName}, I would like to inquire about wholesale medicine availability.`;
+  const safeBusinessName = sanitizeText(settings.businessName, 120) || 'Shankar Drugs';
+  const msg = `Hello ${safeBusinessName}, I would like to inquire about wholesale medicine availability.`;
   return buildWhatsAppUrl(settings.whatsappNumber, msg);
 }

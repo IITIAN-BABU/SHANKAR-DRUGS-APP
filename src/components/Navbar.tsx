@@ -1,5 +1,7 @@
 import { Download, Menu, ShoppingBag, X } from 'lucide-react';
 import { useState } from 'react';
+import { FIELD_LIMITS } from '../lib/constants';
+import { sanitizeImageUrl } from '../lib/sanitize';
 import type { AppView } from '../types';
 
 interface NavbarProps {
@@ -35,7 +37,7 @@ export function Navbar({
     onNavigateView('admin');
   };
 
-  const customLogo = appLogoUrl?.trim();
+  const customLogo = sanitizeImageUrl(appLogoUrl, FIELD_LIMITS.appLogoUrl);
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-slate-200/80">

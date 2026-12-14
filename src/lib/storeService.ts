@@ -10,13 +10,25 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import type { Banner, Medicine, StoreSettings } from '../types';
-import { DEFAULT_BANNERS, FIELD_LIMITS, PATTERNS, STARTER_MEDICINES } from './constants';
+import { DEFAULT_BANNERS, FIELD_LIMITS, PATTERNS } from './constants';
 import { DEMO_MEDICINES_50 } from './demoMedicines';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { isValidLatLng, roundCoord } from './location';
+import { sanitizeImageUrl, sanitizeSafeHref, sanitizeText } from './sanitize';
 
-function clampString(value: string | undefined, max: number): string {
-  return (value ?? '').trim().slice(0, max);
+function assertAdminSession(): void {
+  const currentUser = auth.currentUser;
+  if (!currentUser || currentUser.isAnonymous) {
+    throw new Error('Your admin session has expired. Please sign in again to save changes.');
+  }
+}
+
+function clampString(
+  value: string | undefined,
+  max: number,
+  options?: { multiline?: boolean },
+): string {
+  return sanitizeText(value, max, options);
 }
 
 function isPermissionDeniedError(error: unknown): boolean {
@@ -31,6 +43,7 @@ function isPermissionDeniedError(error: unknown): boolean {
 }
 
 export async function saveStoreSettings(input: StoreSettings): Promise<void> {
+  assertAdminSession();
   const path = 'storeSettings/main';
   const pinCode = clampString(input.pinCode, FIELD_LIMITS.pinCode);
   const whatsappNumber = clampString(input.whatsappNumber, FIELD_LIMITS.whatsappNumber);
@@ -42,6 +55,12 @@ export async function saveStoreSettings(input: StoreSettings): Promise<void> {
     throw new Error('WhatsApp number must contain 8 to 20 digits (spaces, + or - allowed).');
   }
 
+  const rawMapLink = (input.mapLink ?? '').trim();
+  const safeMapLink = rawMapLink ? sanitizeSafeHref(rawMapLink, { maxLength: FIELD_LIMITS.mapLink }) : '';
+  if (rawMapLink && !safeMapLink) {
+    throw new Error('Google Maps Directions Link must be a valid https:// URL.');
+  }
+
   const basePayload: Record<string, unknown> = {
     businessName: clampString(input.businessName, FIELD_LIMITS.businessName),
     tagline: clampString(input.tagline, FIELD_LIMITS.tagline),
@@ -50,10 +69,10 @@ export async function saveStoreSettings(input: StoreSettings): Promise<void> {
     pinCode,
     phoneNumber: clampString(input.phoneNumber, FIELD_LIMITS.phoneNumber),
     whatsappNumber,
-    mapLink: clampString(input.mapLink, FIELD_LIMITS.mapLink),
+    mapLink: safeMapLink,
     mapEmbedQuery: clampString(input.mapEmbedQuery, FIELD_LIMITS.mapEmbedQuery),
     businessHours: clampString(input.businessHours, FIELD_LIMITS.businessHours),
-    orderNote: clampString(input.orderNote, FIELD_LIMITS.orderNote),
+    orderNote: clampString(input.orderNote, FIELD_LIMITS.orderNote, { multiline: true }),
     updatedAt: serverTimestamp(),
   };
 
@@ -82,16 +101,30 @@ export async function saveStoreSettings(input: StoreSettings): Promise<void> {
     extendedPayload.bannerTitle = clampString(input.bannerTitle, FIELD_LIMITS.bannerTitle);
   }
   if (typeof input.bannerSubtitle === 'string') {
-    extendedPayload.bannerSubtitle = clampString(input.bannerSubtitle, FIELD_LIMITS.bannerSubtitle);
+    extendedPayload.bannerSubtitle = clampString(input.bannerSubtitle, FIELD_LIMITS.bannerSubtitle, {
+      multiline: true,
+    });
   }
   if (typeof input.bannerCtaLabel === 'string') {
     extendedPayload.bannerCtaLabel = clampString(input.bannerCtaLabel, FIELD_LIMITS.bannerCtaLabel);
   }
   if (typeof input.bannerCtaLink === 'string') {
-    extendedPayload.bannerCtaLink = clampString(input.bannerCtaLink, FIELD_LIMITS.bannerCtaLink);
+    const rawCtaLink = input.bannerCtaLink.trim();
+    const safeCtaLink = rawCtaLink
+      ? sanitizeSafeHref(rawCtaLink, { allowAnchor: true, maxLength: FIELD_LIMITS.bannerCtaLink })
+      : '';
+    if (rawCtaLink && !safeCtaLink) {
+      throw new Error('Action Button Link must be a valid https:// URL or section anchor (e.g. #catalog).');
+    }
+    extendedPayload.bannerCtaLink = safeCtaLink;
   }
   if (typeof input.appLogoUrl === 'string') {
-    extendedPayload.appLogoUrl = clampString(input.appLogoUrl, FIELD_LIMITS.appLogoUrl);
+    const rawLogo = input.appLogoUrl.trim();
+    const safeLogo = rawLogo ? sanitizeImageUrl(rawLogo, FIELD_LIMITS.appLogoUrl) : '';
+    if (rawLogo && !safeLogo) {
+      throw new Error('App Logo must be a valid uploaded PNG/JPG/WebP image or an https:// image URL.');
+    }
+    extendedPayload.appLogoUrl = safeLogo;
   }
 
   try {
@@ -127,6 +160,7 @@ export interface MedicineInput {
 }
 
 export async function createMedicine(input: MedicineInput): Promise<void> {
+  assertAdminSession();
   const path = 'medicines';
   const name = clampString(input.name, FIELD_LIMITS.medicineName);
   const brand = clampString(input.brand, FIELD_LIMITS.brand);
@@ -162,6 +196,7 @@ export async function createMedicine(input: MedicineInput): Promise<void> {
 }
 
 export async function updateMedicine(id: string, input: MedicineInput): Promise<void> {
+  assertAdminSession();
   const path = `medicines/${id}`;
   const name = clampString(input.name, FIELD_LIMITS.medicineName);
   const brand = clampString(input.brand, FIELD_LIMITS.brand);
@@ -198,6 +233,7 @@ export async function updateMedicine(id: string, input: MedicineInput): Promise<
 }
 
 export async function toggleMedicineStock(id: string, nextInStock: boolean): Promise<void> {
+  assertAdminSession();
   const path = `medicines/${id}`;
   try {
     await updateDoc(doc(db, 'medicines', id), {
@@ -210,6 +246,7 @@ export async function toggleMedicineStock(id: string, nextInStock: boolean): Pro
 }
 
 export async function deleteMedicine(id: string): Promise<void> {
+  assertAdminSession();
   const path = `medicines/${id}`;
   try {
     await deleteDoc(doc(db, 'medicines', id));
@@ -222,6 +259,7 @@ export async function reassignMedicinesCategory(
   medicineIds: string[],
   nextCategory = 'Other',
 ): Promise<void> {
+  assertAdminSession();
   if (medicineIds.length === 0) return;
   const path = 'medicines';
   const safeCategory = clampString(nextCategory, FIELD_LIMITS.category) || 'Other';
@@ -247,6 +285,7 @@ export async function reassignMedicinesPackUnit(
   medicineIds: string[],
   nextPackUnit = 'Other',
 ): Promise<void> {
+  assertAdminSession();
   if (medicineIds.length === 0) return;
   const path = 'medicines';
   const safePackUnit = clampString(nextPackUnit, FIELD_LIMITS.packUnit) || 'Other';
@@ -268,35 +307,8 @@ export async function reassignMedicinesPackUnit(
   }
 }
 
-export async function seedStarterMedicines(): Promise<void> {
-  const path = 'medicines';
-  try {
-    const batch = writeBatch(db);
-    STARTER_MEDICINES.forEach((med) => {
-      const ref = doc(collection(db, path));
-      const payload: Record<string, unknown> = {
-        name: clampString(med.name, FIELD_LIMITS.medicineName),
-        brand: clampString(med.brand, FIELD_LIMITS.brand),
-        salt: clampString(med.salt, FIELD_LIMITS.salt),
-        category: clampString(med.category, FIELD_LIMITS.category),
-        packUnit: clampString(med.packUnit, FIELD_LIMITS.packUnit),
-        inStock: med.inStock,
-        isPublic: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      if (typeof med.mrp === 'number') {
-        payload.mrp = med.mrp;
-      }
-      batch.set(ref, payload);
-    });
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-
 export async function seedDemoMedicines(existingIds: Set<string>): Promise<number> {
+  assertAdminSession();
   const path = 'medicines';
   const toCreate = DEMO_MEDICINES_50.filter((med) => !existingIds.has(med.id));
   if (toCreate.length === 0) return 0;
@@ -346,6 +358,7 @@ export async function seedDemoMedicines(existingIds: Set<string>): Promise<numbe
 }
 
 export async function removeDemoMedicines(demoIds: string[]): Promise<number> {
+  assertAdminSession();
   if (demoIds.length === 0) return 0;
   const path = 'medicines';
   try {
@@ -376,9 +389,18 @@ export interface BannerInput {
 }
 
 export async function createBanner(input: BannerInput): Promise<void> {
+  assertAdminSession();
   const path = 'banners';
-  const rawDesktop = clampString(input.desktopImageUrl, FIELD_LIMITS.bannerImageUrl);
-  const rawMobile = clampString(input.mobileImageUrl, FIELD_LIMITS.bannerImageUrl);
+  const rawDesktopInput = (input.desktopImageUrl ?? '').trim();
+  const rawMobileInput = (input.mobileImageUrl ?? '').trim();
+  const rawDesktop = rawDesktopInput ? sanitizeImageUrl(rawDesktopInput, FIELD_LIMITS.bannerImageUrl) : '';
+  const rawMobile = rawMobileInput ? sanitizeImageUrl(rawMobileInput, FIELD_LIMITS.bannerImageUrl) : '';
+  if (rawDesktopInput && !rawDesktop) {
+    throw new Error('Desktop banner must be a valid uploaded JPG/PNG/WebP image or an https:// image URL.');
+  }
+  if (rawMobileInput && !rawMobile) {
+    throw new Error('Mobile banner must be a valid uploaded JPG/PNG/WebP image or an https:// image URL.');
+  }
   if (!rawDesktop && !rawMobile) {
     throw new Error('Please select or paste a banner image.');
   }
@@ -396,16 +418,24 @@ export async function createBanner(input: BannerInput): Promise<void> {
     );
   }
 
+  const rawCtaLink = (input.ctaLink ?? '').trim();
+  const safeCtaLink = rawCtaLink
+    ? sanitizeSafeHref(rawCtaLink, { allowAnchor: true, maxLength: FIELD_LIMITS.bannerCtaLink })
+    : '';
+  if (rawCtaLink && !safeCtaLink) {
+    throw new Error('Action Button Link must be a valid https:// URL or section anchor (e.g. #catalog).');
+  }
+
   const title = clampString(input.title, FIELD_LIMITS.bannerTitle);
   const sortOrder = Math.max(0, Math.min(999, Math.round(Number(input.sortOrder) || 0)));
 
   const buildPayload = (titleValue: string) => ({
     title: titleValue,
-    subtitle: clampString(input.subtitle, FIELD_LIMITS.bannerSubtitle),
+    subtitle: clampString(input.subtitle, FIELD_LIMITS.bannerSubtitle, { multiline: true }),
     desktopImageUrl,
     mobileImageUrl,
     ctaLabel: clampString(input.ctaLabel, FIELD_LIMITS.bannerCtaLabel),
-    ctaLink: clampString(input.ctaLink, FIELD_LIMITS.bannerCtaLink),
+    ctaLink: safeCtaLink,
     active: Boolean(input.active),
     sortOrder,
     createdAt: serverTimestamp(),
@@ -439,9 +469,18 @@ export async function createBanner(input: BannerInput): Promise<void> {
 }
 
 export async function updateBanner(id: string, input: BannerInput): Promise<void> {
+  assertAdminSession();
   const path = `banners/${id}`;
-  const rawDesktop = clampString(input.desktopImageUrl, FIELD_LIMITS.bannerImageUrl);
-  const rawMobile = clampString(input.mobileImageUrl, FIELD_LIMITS.bannerImageUrl);
+  const rawDesktopInput = (input.desktopImageUrl ?? '').trim();
+  const rawMobileInput = (input.mobileImageUrl ?? '').trim();
+  const rawDesktop = rawDesktopInput ? sanitizeImageUrl(rawDesktopInput, FIELD_LIMITS.bannerImageUrl) : '';
+  const rawMobile = rawMobileInput ? sanitizeImageUrl(rawMobileInput, FIELD_LIMITS.bannerImageUrl) : '';
+  if (rawDesktopInput && !rawDesktop) {
+    throw new Error('Desktop banner must be a valid uploaded JPG/PNG/WebP image or an https:// image URL.');
+  }
+  if (rawMobileInput && !rawMobile) {
+    throw new Error('Mobile banner must be a valid uploaded JPG/PNG/WebP image or an https:// image URL.');
+  }
   if (!rawDesktop && !rawMobile) {
     throw new Error('Please select or paste a banner image.');
   }
@@ -457,16 +496,24 @@ export async function updateBanner(id: string, input: BannerInput): Promise<void
     );
   }
 
+  const rawCtaLink = (input.ctaLink ?? '').trim();
+  const safeCtaLink = rawCtaLink
+    ? sanitizeSafeHref(rawCtaLink, { allowAnchor: true, maxLength: FIELD_LIMITS.bannerCtaLink })
+    : '';
+  if (rawCtaLink && !safeCtaLink) {
+    throw new Error('Action Button Link must be a valid https:// URL or section anchor (e.g. #catalog).');
+  }
+
   const title = clampString(input.title, FIELD_LIMITS.bannerTitle);
   const sortOrder = Math.max(0, Math.min(999, Math.round(Number(input.sortOrder) || 0)));
 
   const buildPayload = (titleValue: string) => ({
     title: titleValue,
-    subtitle: clampString(input.subtitle, FIELD_LIMITS.bannerSubtitle),
+    subtitle: clampString(input.subtitle, FIELD_LIMITS.bannerSubtitle, { multiline: true }),
     desktopImageUrl,
     mobileImageUrl,
     ctaLabel: clampString(input.ctaLabel, FIELD_LIMITS.bannerCtaLabel),
-    ctaLink: clampString(input.ctaLink, FIELD_LIMITS.bannerCtaLink),
+    ctaLink: safeCtaLink,
     active: Boolean(input.active),
     sortOrder,
     updatedAt: serverTimestamp(),
@@ -498,6 +545,7 @@ export async function updateBanner(id: string, input: BannerInput): Promise<void
 }
 
 export async function toggleBannerActive(id: string, nextActive: boolean): Promise<void> {
+  assertAdminSession();
   const path = `banners/${id}`;
   try {
     await updateDoc(doc(db, 'banners', id), {
@@ -510,6 +558,7 @@ export async function toggleBannerActive(id: string, nextActive: boolean): Promi
 }
 
 export async function deleteBanner(id: string): Promise<void> {
+  assertAdminSession();
   const path = `banners/${id}`;
   try {
     await deleteDoc(doc(db, 'banners', id));
@@ -519,6 +568,7 @@ export async function deleteBanner(id: string): Promise<void> {
 }
 
 export async function seedStarterBanners(): Promise<void> {
+  assertAdminSession();
   const path = 'banners';
   try {
     const batch = writeBatch(db);
@@ -559,10 +609,17 @@ export async function updateSharedBannerText(
   banners: Banner[],
   input: SharedBannerTextInput,
 ): Promise<void> {
+  assertAdminSession();
   const title = clampString(input.title, FIELD_LIMITS.bannerTitle);
-  const subtitle = clampString(input.subtitle, FIELD_LIMITS.bannerSubtitle);
+  const subtitle = clampString(input.subtitle, FIELD_LIMITS.bannerSubtitle, { multiline: true });
   const ctaLabel = clampString(input.ctaLabel, FIELD_LIMITS.bannerCtaLabel);
-  const ctaLink = clampString(input.ctaLink, FIELD_LIMITS.bannerCtaLink);
+  const rawCtaLink = (input.ctaLink ?? '').trim();
+  const ctaLink = rawCtaLink
+    ? sanitizeSafeHref(rawCtaLink, { allowAnchor: true, maxLength: FIELD_LIMITS.bannerCtaLink })
+    : '';
+  if (rawCtaLink && !ctaLink) {
+    throw new Error('Action Button Link must be a valid https:// URL or section anchor (e.g. #catalog).');
+  }
 
   // 1. Save to storeSettings/main (with automatic legacy-rules fallback inside saveStoreSettings)
   await saveStoreSettings({

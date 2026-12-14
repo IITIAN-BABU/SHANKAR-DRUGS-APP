@@ -26,6 +26,7 @@ import {
   resolveStoreCoordinates,
   roundCoord,
 } from '../../lib/location';
+import { sanitizeImageUrl, sanitizeSafeHref } from '../../lib/sanitize';
 import { saveStoreSettings } from '../../lib/storeService';
 import { sanitizeWhatsappDigits } from '../../lib/whatsapp';
 import { StoreMapView } from '../StoreMapView';
@@ -99,6 +100,7 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
   };
 
   const handleFetchLiveLocation = () => {
+    if (fetchingLocation || lockingLocation) return;
     setLocationNotice(null);
     setFeedback(null);
 
@@ -232,6 +234,7 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
   };
 
   const handleLockLocation = async () => {
+    if (lockingLocation || fetchingLocation) return;
     setLocationNotice(null);
     setFeedback(null);
 
@@ -304,6 +307,7 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
   };
 
   const handleSaveAppLogo = async () => {
+    if (savingLogo || compressingLogo) return;
     setLogoNotice(null);
     setFeedback(null);
     setSavingLogo(true);
@@ -329,6 +333,7 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
   };
 
   const handleResetAppLogo = async () => {
+    if (savingLogo || compressingLogo) return;
     setLogoNotice(null);
     setFeedback(null);
     setSavingLogo(true);
@@ -352,6 +357,7 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving || lockingLocation) return;
     setFeedback(null);
     setSaving(true);
     try {
@@ -371,9 +377,10 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
   };
 
   const whatsappPreviewDigits = sanitizeWhatsappDigits(form.whatsappNumber);
+  const safeLogoPreview = sanitizeImageUrl(form.appLogoUrl, FIELD_LIMITS.appLogoUrl);
   const fallbackAddressQuery = `${form.address}, ${form.pinCode}`.trim() || 'Patahi, Motihari, Bihar 845457';
   const directionsPreviewUrl =
-    form.mapLink?.trim() ||
+    sanitizeSafeHref(form.mapLink) ||
     (hasValidCoords && activeLat !== null && activeLng !== null
       ? buildGoogleMapsDirectionsUrl(activeLat, activeLng)
       : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fallbackAddressQuery)}`);
@@ -621,7 +628,7 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
             <div className="flex items-center gap-3 shrink-0">
               <div className="w-20 h-20 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-xs shrink-0">
                 <img
-                  src={form.appLogoUrl?.trim() || '/pwa-192x192.png'}
+                  src={safeLogoPreview || '/pwa-192x192.png'}
                   alt="App Icon preview"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
@@ -629,7 +636,7 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
               </div>
               <div className="sm:hidden text-xs text-slate-600">
                 <p className="font-semibold text-slate-900">
-                  {form.appLogoUrl?.trim() ? 'Custom App Logo' : 'Default Store Icon'}
+                  {safeLogoPreview ? 'Custom App Logo' : 'Default Store Icon'}
                 </p>
                 <p className="text-[11px] text-slate-500">512 × 512 px · 1:1 Square</p>
               </div>
@@ -654,13 +661,13 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
                   ) : (
                     <>
                       <Upload className="w-4 h-4 text-teal-700" aria-hidden="true" />
-                      {form.appLogoUrl?.trim() ? 'Change App Logo' : 'Upload App Logo'}
+                      {safeLogoPreview ? 'Change App Logo' : 'Upload App Logo'}
                     </>
                   )}
                   <input
                     id="app-logo-file"
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
                     disabled={compressingLogo || savingLogo}
                     onChange={(e) => void handleLogoFileChange(e)}
                     className="sr-only"

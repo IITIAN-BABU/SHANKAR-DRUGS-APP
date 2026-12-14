@@ -29,14 +29,29 @@ export function AdminPanel({
   loadingBanners,
 }: AdminPanelProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('medicines');
+  const [signingOut, setSigningOut] = useState(false);
 
-  if (!authReady || !user) {
+  const hasValidAdminSession = Boolean(
+    user && auth.currentUser && !auth.currentUser.isAnonymous,
+  );
+
+  if (!authReady || !hasValidAdminSession || !user) {
     return (
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <AdminAuthGate authReady={authReady} businessName={settings.businessName} />
       </main>
     );
   }
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOut(auth);
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -57,11 +72,12 @@ export function AdminPanel({
 
         <button
           type="button"
-          onClick={() => void signOut(auth)}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors self-start sm:self-auto whitespace-nowrap cursor-pointer"
+          disabled={signingOut}
+          onClick={() => void handleSignOut()}
+          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors self-start sm:self-auto whitespace-nowrap disabled:opacity-60 cursor-pointer"
         >
           <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
-          Sign Out
+          {signingOut ? 'Signing Out...' : 'Sign Out'}
         </button>
       </div>
 

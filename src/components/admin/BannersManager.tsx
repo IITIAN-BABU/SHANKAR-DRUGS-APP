@@ -26,6 +26,7 @@ import {
   GENERATED_BANNER_ASSETS,
   MAX_BANNERS,
 } from '../../lib/constants';
+import { sanitizeImageUrl } from '../../lib/sanitize';
 import {
   createBanner,
   deleteBanner,
@@ -140,6 +141,7 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
 
   const handleSaveSharedText = async (e: FormEvent) => {
     e.preventDefault();
+    if (savingSharedText) return;
     setFeedback(null);
     setSavingSharedText(true);
     try {
@@ -167,6 +169,7 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
   };
 
   const handleClearSharedText = async () => {
+    if (savingSharedText) return;
     setFeedback(null);
     setSavingSharedText(true);
     try {
@@ -266,6 +269,7 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
 
   const handleSubmitImageForm = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving || uploadingVariant !== null) return;
     setFeedback(null);
 
     if (!editingBannerId && banners.length >= MAX_BANNERS) {
@@ -343,6 +347,7 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
   };
 
   const handleToggleAutoSlideDefault = async () => {
+    if (savingAutoSlide) return;
     const nextValue = !autoSlideDefaultEnabled;
     setSavingAutoSlide(true);
     setFeedback(null);
@@ -366,6 +371,7 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
   };
 
   const handleToggleActive = async (banner: Banner) => {
+    if (busyId) return;
     setBusyId(banner.id);
     setFeedback(null);
     try {
@@ -381,6 +387,7 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
   };
 
   const handleDelete = async (banner: Banner, slotIndex: number) => {
+    if (busyId) return;
     setBusyId(banner.id);
     setFeedback(null);
     try {
@@ -398,6 +405,7 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
   };
 
   const handleSeedBanners = async () => {
+    if (saving) return;
     setSaving(true);
     setFeedback(null);
     try {
@@ -424,6 +432,14 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
   };
 
   const isUploading = uploadingVariant !== null;
+  const safeDesktopPreview = sanitizeImageUrl(
+    imageForm.desktopImageUrl,
+    FIELD_LIMITS.bannerImageUrl,
+  );
+  const safeMobilePreview = sanitizeImageUrl(
+    imageForm.mobileImageUrl,
+    FIELD_LIMITS.bannerImageUrl,
+  );
 
   return (
     <div className="space-y-6">
@@ -815,26 +831,26 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
                 <input
                   id="banner-desktop-file"
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   disabled={isUploading}
                   onChange={(e) => void handleFileUpload(e, 'desktop')}
                   className="sr-only"
                 />
               </label>
 
-              {imageForm.desktopImageUrl && (
+              {safeDesktopPreview && (
                 <div className="space-y-1">
                   <div className="aspect-video rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
                     <img
-                      src={imageForm.desktopImageUrl}
+                      src={safeDesktopPreview}
                       alt="Desktop banner preview"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-contain"
                     />
                   </div>
-                  {imageForm.desktopImageUrl.startsWith('data:image/') && (
+                  {safeDesktopPreview.startsWith('data:image/') && (
                     <p className="text-[11px] font-medium text-teal-800">
-                      Compressed photo ready (~{estimateDataUrlSizeKb(imageForm.desktopImageUrl)}{' '}
+                      Compressed photo ready (~{estimateDataUrlSizeKb(safeDesktopPreview)}{' '}
                       KB) — saves directly to Cloud Firestore.
                     </p>
                   )}
@@ -943,26 +959,26 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
                 <input
                   id="banner-mobile-file"
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   disabled={isUploading}
                   onChange={(e) => void handleFileUpload(e, 'mobile')}
                   className="sr-only"
                 />
               </label>
 
-              {imageForm.mobileImageUrl && (
+              {safeMobilePreview && (
                 <div className="space-y-1">
                   <div className="aspect-video rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
                     <img
-                      src={imageForm.mobileImageUrl}
+                      src={safeMobilePreview}
                       alt="Mobile banner preview"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-contain"
                     />
                   </div>
-                  {imageForm.mobileImageUrl.startsWith('data:image/') && (
+                  {safeMobilePreview.startsWith('data:image/') && (
                     <p className="text-[11px] font-medium text-teal-800">
-                      Compressed photo ready (~{estimateDataUrlSizeKb(imageForm.mobileImageUrl)}{' '}
+                      Compressed photo ready (~{estimateDataUrlSizeKb(safeMobilePreview)}{' '}
                       KB) — saves directly to Cloud Firestore.
                     </p>
                   )}
@@ -1210,9 +1226,16 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
             {banners.map((banner, idx) => {
               const isBusy = busyId === banner.id;
               const isConfirming = confirmDeleteId === banner.id;
-              const hasSeparateMobile =
-                Boolean(banner.mobileImageUrl) &&
-                banner.mobileImageUrl !== banner.desktopImageUrl;
+              const safeDeskThumb = sanitizeImageUrl(
+                banner.desktopImageUrl,
+                FIELD_LIMITS.bannerImageUrl,
+              );
+              const safeMobThumb = sanitizeImageUrl(
+                banner.mobileImageUrl,
+                FIELD_LIMITS.bannerImageUrl,
+              );
+              const primaryThumb = safeDeskThumb || safeMobThumb;
+              const hasSeparateMobile = Boolean(safeMobThumb) && safeMobThumb !== safeDeskThumb;
               return (
                 <div
                   key={banner.id}
@@ -1221,17 +1244,19 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
                   <div className="flex items-center gap-4 min-w-0 flex-1">
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="w-28 sm:w-32 aspect-video rounded-lg overflow-hidden bg-slate-50 border border-slate-200">
-                        <img
-                          src={banner.desktopImageUrl || banner.mobileImageUrl}
-                          alt={`Banner Slide ${idx + 1} desktop`}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-contain"
-                        />
+                        {primaryThumb && (
+                          <img
+                            src={primaryThumb}
+                            alt={`Banner Slide ${idx + 1} desktop`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain"
+                          />
+                        )}
                       </div>
                       {hasSeparateMobile && (
                         <div className="w-20 aspect-video rounded-md overflow-hidden bg-slate-50 border border-slate-200 hidden sm:block">
                           <img
-                            src={banner.mobileImageUrl}
+                            src={safeMobThumb}
                             alt={`Banner Slide ${idx + 1} mobile`}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-contain"

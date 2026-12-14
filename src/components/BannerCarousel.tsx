@@ -1,6 +1,7 @@
 import { PackageCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Banner, StoreSettings } from '../types';
+import { sanitizeImageUrl, sanitizeSafeHref } from '../lib/sanitize';
 
 interface BannerCarouselProps {
   banners: Banner[];
@@ -196,13 +197,14 @@ export function BannerCarousel({ banners, settings, loading }: BannerCarouselPro
   const sharedCtaLabel = hasExplicitSharedSettings
     ? (settings.bannerCtaLabel ?? '').trim()
     : (primaryBanner.ctaLabel || '').trim();
-  const sharedCtaLink = hasExplicitSharedSettings
+  const rawCtaLink = hasExplicitSharedSettings
     ? (settings.bannerCtaLink ?? '').trim()
     : (primaryBanner.ctaLink || '').trim();
+  const sharedCtaLink = sanitizeSafeHref(rawCtaLink, { allowAnchor: true });
 
   const hasCta = Boolean(sharedCtaLabel && sharedCtaLink);
   const hasOptionalText = Boolean(sharedTitle || sharedSubtitle || hasCta);
-  const isExternalCta = sharedCtaLink.startsWith('http');
+  const isExternalCta = sharedCtaLink.startsWith('https://');
 
   return (
     <section
@@ -231,8 +233,10 @@ export function BannerCarousel({ banners, settings, loading }: BannerCarouselPro
             }}
           >
             {banners.map((banner, idx) => {
-              const desktopSrc = banner.desktopImageUrl || banner.mobileImageUrl;
-              const mobileSrc = banner.mobileImageUrl || banner.desktopImageUrl;
+              const safeDesktop = sanitizeImageUrl(banner.desktopImageUrl);
+              const safeMobile = sanitizeImageUrl(banner.mobileImageUrl);
+              const desktopSrc = safeDesktop || safeMobile;
+              const mobileSrc = safeMobile || safeDesktop;
               const slideAlt = sharedTitle
                 ? `${sharedTitle} — Slide ${idx + 1}`
                 : `${settings.businessName} promotional banner ${idx + 1}`;

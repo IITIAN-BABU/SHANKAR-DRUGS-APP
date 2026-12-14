@@ -1,3 +1,5 @@
+import { sanitizeImageUrl, sanitizeText } from './sanitize';
+
 const DEFAULT_ICON_SVG = '/icon.svg';
 const DEFAULT_ICON_192 = '/pwa-192x192.png';
 const DEFAULT_ICON_512 = '/pwa-512x512.png';
@@ -100,10 +102,10 @@ export async function syncDynamicPwaBranding(options: {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
   const origin = window.location.origin;
-  const businessName = options.businessName.trim() || 'Shankar Drugs';
-  const tagline = options.tagline?.trim() || 'Wholesale Medical Store';
+  const businessName = sanitizeText(options.businessName, 120) || 'Shankar Drugs';
+  const tagline = sanitizeText(options.tagline, 160) || 'Wholesale Medical Store';
   const shortName = buildShortName(businessName);
-  const customLogo = (options.appLogoUrl ?? '').trim();
+  const customLogo = sanitizeImageUrl(options.appLogoUrl, 450_000);
 
   setOrCreateMeta('apple-mobile-web-app-title', shortName);
 

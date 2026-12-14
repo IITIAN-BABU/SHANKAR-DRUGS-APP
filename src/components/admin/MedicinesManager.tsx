@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { Medicine } from '../../types';
 import { FIELD_LIMITS, MEDICINE_CATEGORIES, PACK_UNITS } from '../../lib/constants';
 import { DEMO_MEDICINES_50, DEMO_MEDICINE_ID_PREFIX } from '../../lib/demoMedicines';
+import { sanitizeSearchQuery } from '../../lib/sanitize';
 import {
   createMedicine,
   deleteMedicine,
@@ -202,7 +203,7 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
       ? categoryFilter
       : 'All';
 
-  const normalizedSearch = search.trim().toLowerCase();
+  const normalizedSearch = sanitizeSearchQuery(search).toLowerCase();
 
   // Search & filter across ALL medicines in Cloud Firestore
   const filtered = useMemo(() => {
@@ -346,6 +347,7 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setFormError(null);
     setFeedback(null);
 
@@ -425,7 +427,7 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
   };
 
   const handleConfirmDeleteCategory = async (categoryName: string) => {
-    if (categoryName === FALLBACK_OPTION) return;
+    if (deletingCategory || categoryName === FALLBACK_OPTION) return;
     setDeletingCategory(true);
     setFeedback(null);
     setFormError(null);
@@ -478,7 +480,7 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
   };
 
   const handleConfirmDeleteUnit = async (unitName: string) => {
-    if (unitName === FALLBACK_OPTION) return;
+    if (deletingUnit || unitName === FALLBACK_OPTION) return;
     setDeletingUnit(true);
     setFeedback(null);
     setFormError(null);
@@ -541,6 +543,7 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
   };
 
   const handleToggleStock = async (med: Medicine) => {
+    if (busyId) return;
     setBusyId(med.id);
     setFeedback(null);
     try {
@@ -556,6 +559,7 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
   };
 
   const handleDelete = async (med: Medicine) => {
+    if (busyId) return;
     setBusyId(med.id);
     setFeedback(null);
     try {
@@ -573,6 +577,7 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
   };
 
   const handleConfirmAddDemoMedicines = async () => {
+    if (demoBusy) return;
     setDemoBusy(true);
     setFeedback(null);
     try {
@@ -598,6 +603,7 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
   };
 
   const handleConfirmRemoveDemoMedicines = async () => {
+    if (demoBusy) return;
     const demoIds = demoMedicines.map((m) => m.id);
     if (demoIds.length === 0) {
       setConfirmDemoAction(null);
@@ -722,6 +728,7 @@ export function MedicinesManager({ medicines, loading }: MedicinesManagerProps) 
           />
           <input
             type="search"
+            maxLength={120}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={`Search all ${medicines.length > 0 ? medicines.length : ''} medicines by name, brand, salt, or category...`}
