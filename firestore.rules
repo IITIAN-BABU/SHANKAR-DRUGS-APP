@@ -55,6 +55,7 @@ service cloud.firestore {
           'bannerSubtitle',
           'bannerCtaLabel',
           'bannerCtaLink',
+          'appLogoUrl',
           'businessHours',
           'orderNote',
           'updatedAt'
@@ -76,6 +77,7 @@ service cloud.firestore {
         (!('bannerSubtitle' in data) || (data.bannerSubtitle is string && data.bannerSubtitle.size() <= 220)) &&
         (!('bannerCtaLabel' in data) || (data.bannerCtaLabel is string && data.bannerCtaLabel.size() <= 40)) &&
         (!('bannerCtaLink' in data) || (data.bannerCtaLink is string && data.bannerCtaLink.size() <= 500)) &&
+        (!('appLogoUrl' in data) || (data.appLogoUrl is string && data.appLogoUrl.size() <= 360000)) &&
         (!('businessHours' in data) || (data.businessHours is string && data.businessHours.size() <= 120)) &&
         (!('orderNote' in data) || (data.orderNote is string && data.orderNote.size() <= 300)) &&
         data.updatedAt is timestamp && data.updatedAt == request.time;

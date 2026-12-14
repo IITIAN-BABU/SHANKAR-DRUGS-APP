@@ -3,15 +3,19 @@ import {
   CheckCircle2,
   Crosshair,
   ExternalLink,
+  ImageIcon,
   Loader2,
   Lock,
   MapPin,
   Move,
+  RotateCcw,
   Save,
   Unlock,
+  Upload,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import type { StoreSettings } from '../../types';
+import { compressAppLogoToDataUrl, estimateDataUrlSizeKb } from '../../lib/bannerUpload';
 import { FIELD_LIMITS } from '../../lib/constants';
 import {
   buildCoordQuery,
@@ -44,6 +48,11 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
   } | null>(null);
 
   const [lockingLocation, setLockingLocation] = useState(false);
+  const [compressingLogo, setCompressingLogo] = useState(false);
+  const [savingLogo, setSavingLogo] = useState(false);
+  const [logoNotice, setLogoNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null,
+  );
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
@@ -269,6 +278,78 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
     });
   };
 
+  const handleLogoFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setCompressingLogo(true);
+    setLogoNotice(null);
+    setFeedback(null);
+    try {
+      const compressed = await compressAppLogoToDataUrl(file);
+      setForm((prev) => ({ ...prev, appLogoUrl: compressed.dataUrl }));
+      setLogoNotice({
+        type: 'success',
+        text: `App Logo compressed cleanly (${compressed.width}×${compressed.height} px · ~${compressed.sizeKb} KB). Click "Save App Logo" to publish it live.`,
+      });
+    } catch (err) {
+      setLogoNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to process App Logo image.',
+      });
+    } finally {
+      setCompressingLogo(false);
+    }
+  };
+
+  const handleSaveAppLogo = async () => {
+    setLogoNotice(null);
+    setFeedback(null);
+    setSavingLogo(true);
+    try {
+      await saveStoreSettings({
+        ...form,
+        appLogoUrl: (form.appLogoUrl ?? '').trim(),
+      });
+      setLogoNotice({
+        type: 'success',
+        text: form.appLogoUrl?.trim()
+          ? 'App Logo saved to Cloud Firestore! Browser icon and PWA home-screen logo updated.'
+          : 'Reset to default Shankar Drugs app icon.',
+      });
+    } catch (err) {
+      setLogoNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to save App Logo.',
+      });
+    } finally {
+      setSavingLogo(false);
+    }
+  };
+
+  const handleResetAppLogo = async () => {
+    setLogoNotice(null);
+    setFeedback(null);
+    setSavingLogo(true);
+    try {
+      const nextSettings: StoreSettings = { ...form, appLogoUrl: '' };
+      await saveStoreSettings(nextSettings);
+      setForm(nextSettings);
+      setLogoNotice({
+        type: 'success',
+        text: 'App Logo reset to default Shankar Drugs icon.',
+      });
+    } catch (err) {
+      setLogoNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to reset App Logo.',
+      });
+    } finally {
+      setSavingLogo(false);
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFeedback(null);
@@ -303,10 +384,10 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
       className="bg-white border border-slate-200/80 rounded-xl p-5 sm:p-7 space-y-6"
     >
       <div className="pb-4 border-b border-slate-100">
-        <h2 className="text-base font-bold text-slate-900">Store & Owner Settings</h2>
+        <h2 className="text-base font-bold text-slate-900">Store, Owner & App Settings</h2>
         <p className="text-xs text-slate-500 mt-1">
-          Update the Business Name, Owner Name, Address, PIN, Phone, WhatsApp Order Number, and
-          locked GPS store location shown on the storefront.
+          Update the Business Name, Owner Name, Address, PIN, Phone, WhatsApp Order Number, PWA App
+          Logo, and locked GPS store location shown on the storefront.
         </p>
       </div>
 
@@ -464,6 +545,151 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
           <p className="text-[11px] text-slate-500 mt-1 font-mono">
             WhatsApp target: wa.me/{whatsappPreviewDigits || '...'}
           </p>
+        </div>
+
+        {/* Admin-Only App Icon / Logo Management (Firestore-Based, No Firebase Storage) */}
+        <div className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div className="space-y-1">
+              <h3 className="text-sm font-bold text-slate-900 inline-flex items-center gap-1.5">
+                <ImageIcon className="w-4 h-4 text-teal-700 shrink-0" aria-hidden="true" />
+                App Icon / Logo (Installable PWA Home-Screen Icon)
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Recommended Size:{' '}
+                <span className="font-mono font-semibold text-slate-900">
+                  512 × 512 px (1:1 Square)
+                </span>
+                , PNG/JPG, lightweight under 300 KB. Uploaded logos are automatically resized to
+                512×512 and saved directly in Cloud Firestore.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {form.appLogoUrl?.trim() && (
+                <button
+                  type="button"
+                  disabled={savingLogo || compressingLogo}
+                  onClick={() => void handleResetAppLogo()}
+                  className="inline-flex items-center gap-1.5 px-3 h-9 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  Reset Default
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={savingLogo || compressingLogo}
+                onClick={() => void handleSaveAppLogo()}
+                className="inline-flex items-center gap-1.5 px-3.5 h-9 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+              >
+                {savingLogo ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                    Saving Logo...
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    Save App Logo
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {logoNotice && (
+            <div
+              role="status"
+              className={`p-3 rounded-lg border text-xs leading-relaxed flex items-start gap-2 ${
+                logoNotice.type === 'success'
+                  ? 'bg-teal-50 border-teal-200 text-teal-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-800'
+              }`}
+            >
+              {logoNotice.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              )}
+              <span>{logoNotice.text}</span>
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+            {/* Live 1:1 Home-Screen Icon Preview */}
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="w-20 h-20 rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-xs shrink-0">
+                <img
+                  src={form.appLogoUrl?.trim() || '/pwa-192x192.png'}
+                  alt="App Icon preview"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="sm:hidden text-xs text-slate-600">
+                <p className="font-semibold text-slate-900">
+                  {form.appLogoUrl?.trim() ? 'Custom App Logo' : 'Default Store Icon'}
+                </p>
+                <p className="text-[11px] text-slate-500">512 × 512 px · 1:1 Square</p>
+              </div>
+            </div>
+
+            {/* Upload Control + Optional Direct URL */}
+            <div className="flex-1 w-full space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label
+                  htmlFor="app-logo-file"
+                  className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg border border-dashed transition-colors ${
+                    compressingLogo
+                      ? 'bg-teal-50 border-teal-300 text-teal-800 cursor-wait'
+                      : 'bg-white border-slate-300 text-slate-800 hover:border-teal-600 hover:bg-teal-50/40 cursor-pointer'
+                  }`}
+                >
+                  {compressingLogo ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-teal-700" aria-hidden="true" />
+                      Resizing to 512×512...
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-4 h-4 text-teal-700" aria-hidden="true" />
+                      {form.appLogoUrl?.trim() ? 'Change App Logo' : 'Upload App Logo'}
+                    </>
+                  )}
+                  <input
+                    id="app-logo-file"
+                    type="file"
+                    accept="image/*"
+                    disabled={compressingLogo || savingLogo}
+                    onChange={(e) => void handleLogoFileChange(e)}
+                    className="sr-only"
+                  />
+                </label>
+
+                {form.appLogoUrl?.startsWith('data:image/') && (
+                  <span className="text-[11px] font-medium text-teal-800">
+                    512×512 ready (~{estimateDataUrlSizeKb(form.appLogoUrl)} KB)
+                  </span>
+                )}
+              </div>
+
+              <input
+                id="app-logo-url"
+                type="text"
+                maxLength={2000}
+                value={form.appLogoUrl?.startsWith('data:image/') ? '' : (form.appLogoUrl ?? '')}
+                onChange={(e) => setForm((f) => ({ ...f, appLogoUrl: e.target.value }))}
+                placeholder={
+                  form.appLogoUrl?.startsWith('data:image/')
+                    ? 'Uploaded 512×512 logo ready — or paste an https:// image URL to replace'
+                    : 'Optional: paste direct square logo URL (https://...)'
+                }
+                aria-label="Optional App Logo direct image URL"
+                className="w-full h-9 px-3 text-xs font-mono bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+              />
+            </div>
+          </div>
         </div>
 
         {/* Dedicated Store GPS Pin & Location Lock Panel */}

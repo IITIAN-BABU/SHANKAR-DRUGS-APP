@@ -1,6 +1,12 @@
 import { createRoot } from 'react-dom/client';
+import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+
+// Register PWA Service Worker with automatic background updates
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  registerSW({ immediate: true });
+}
 
 // Register global Google Maps Platform auth/quota listeners before React mounts
 (window as unknown as { gm_authFailure?: () => void }).gm_authFailure = () => {

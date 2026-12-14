@@ -37,14 +37,14 @@ function BannerSlidePhoto({
   }
 
   return (
-    <div className={`w-full ${aspectClass} bg-slate-100 overflow-hidden select-none`}>
+    <div className={`w-full ${aspectClass} bg-slate-50 overflow-hidden select-none flex items-center justify-center`}>
       <img
         src={src}
         alt={alt}
         draggable={false}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
-        className="w-full h-full object-cover block pointer-events-none select-none"
+        className="w-full h-full object-contain block pointer-events-none select-none"
       />
     </div>
   );
@@ -168,7 +168,7 @@ export function BannerCarousel({ banners, settings, loading }: BannerCarouselPro
     return (
       <section id="announcements" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8">
         <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden animate-pulse">
-          <div className="w-full aspect-[4/3] md:aspect-[21/8] bg-slate-200/70" />
+          <div className="w-full aspect-video bg-slate-200/70" />
         </div>
       </section>
     );
@@ -242,14 +242,14 @@ export function BannerCarousel({ banners, settings, loading }: BannerCarouselPro
                     <BannerSlidePhoto
                       src={desktopSrc}
                       alt={slideAlt}
-                      aspectClass="aspect-[21/8] max-h-[440px]"
+                      aspectClass="aspect-video"
                     />
                   </div>
                   <div className="block md:hidden">
                     <BannerSlidePhoto
                       src={mobileSrc}
                       alt={slideAlt}
-                      aspectClass="aspect-[4/3]"
+                      aspectClass="aspect-video"
                     />
                   </div>
                 </div>

@@ -62,9 +62,9 @@ function renderResizedJpeg(
  * into a compact `data:image/jpeg;base64,...` string ready to store directly in Cloud Firestore
  * (no Firebase Storage required).
  *
- * Targets:
- * - Desktop: max 1600x900 px, under ~330 KB binary (~450k base64 chars)
- * - Mobile: max 1080x810 px, under ~250 KB binary (~340k base64 chars)
+ * Targets (Exact 16:9 Ratio, never cropped):
+ * - Desktop: max 1600x900 px, under ~330 KB binary (~440k base64 chars)
+ * - Mobile: max 1080x608 px, under ~250 KB binary (~340k base64 chars)
  */
 export async function compressBannerImageToDataUrl(
   file: File,
@@ -80,7 +80,7 @@ export async function compressBannerImageToDataUrl(
   const img = await loadFileAsImage(file);
 
   const maxWidth = variant === 'desktop' ? 1600 : 1080;
-  const maxHeight = variant === 'desktop' ? 900 : 810;
+  const maxHeight = variant === 'desktop' ? 900 : 608;
   // Base64 adds ~33% overhead; keeping string <= 440k (desktop) / 340k (mobile)
   // keeps binary size cleanly under ~330 KB / ~255 KB and well inside Firestore's 1 MiB doc limit.
   const maxDataUrlChars = variant === 'desktop' ? 440_000 : 340_000;
@@ -125,5 +125,82 @@ export async function compressBannerImageToDataUrl(
     sizeKb: estimateDataUrlSizeKb(bestDataUrl),
     width: bestW,
     height: bestH,
+  };
+}
+
+/**
+ * Center-crops and resizes an uploaded App Logo to 512x512 (1:1 square) using HTML5 Canvas
+ * and compresses it under ~250 KB (preserving PNG when compact, otherwise high-quality JPEG)
+ * for direct storage in Cloud Firestore without Firebase Storage.
+ */
+export async function compressAppLogoToDataUrl(file: File): Promise<CompressedBannerImage> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please select a valid image file (PNG, JPG, or WebP).');
+  }
+  if (file.size > MAX_SOURCE_FILE_BYTES) {
+    throw new Error('Selected logo is too large (max 15 MB). Please choose a smaller image.');
+  }
+
+  const img = await loadFileAsImage(file);
+  const size = 512;
+  const maxDataUrlChars = 335_000; // ~245 KB binary
+
+  // Center-crop source image to 1:1 square
+  const side = Math.min(img.width, img.height);
+  const sx = Math.floor((img.width - side) / 2);
+  const sy = Math.floor((img.height - side) / 2);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Your browser does not support HTML5 Canvas image compression.');
+  }
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  // Preserve crisp PNG if uploaded as PNG/WebP and stays compact under ~245 KB
+  if (file.type === 'image/png' || file.type === 'image/webp') {
+    ctx.clearRect(0, 0, size, size);
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+    const pngCandidate = canvas.toDataURL('image/png');
+    if (pngCandidate.length <= maxDataUrlChars) {
+      return {
+        dataUrl: pngCandidate,
+        sizeKb: estimateDataUrlSizeKb(pngCandidate),
+        width: size,
+        height: size,
+      };
+    }
+  }
+
+  // Otherwise render cleanly onto white background as compact high-quality JPEG
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+
+  const qualitySteps = [0.88, 0.8, 0.72, 0.64, 0.54, 0.44];
+  let bestDataUrl = '';
+
+  for (const q of qualitySteps) {
+    const candidate = canvas.toDataURL('image/jpeg', q);
+    bestDataUrl = candidate;
+    if (candidate.length <= maxDataUrlChars) {
+      return {
+        dataUrl: candidate,
+        sizeKb: estimateDataUrlSizeKb(candidate),
+        width: size,
+        height: size,
+      };
+    }
+  }
+
+  return {
+    dataUrl: bestDataUrl,
+    sizeKb: estimateDataUrlSizeKb(bestDataUrl),
+    width: size,
+    height: size,
   };
 }

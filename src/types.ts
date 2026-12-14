@@ -18,6 +18,7 @@ export interface StoreSettings {
   bannerSubtitle?: string;
   bannerCtaLabel?: string;
   bannerCtaLink?: string;
+  appLogoUrl?: string;
   businessHours: string;
   orderNote: string;
   updatedAt?: Timestamp;

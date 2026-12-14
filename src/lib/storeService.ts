@@ -90,11 +90,19 @@ export async function saveStoreSettings(input: StoreSettings): Promise<void> {
   if (typeof input.bannerCtaLink === 'string') {
     extendedPayload.bannerCtaLink = clampString(input.bannerCtaLink, FIELD_LIMITS.bannerCtaLink);
   }
+  if (typeof input.appLogoUrl === 'string') {
+    extendedPayload.appLogoUrl = clampString(input.appLogoUrl, FIELD_LIMITS.appLogoUrl);
+  }
 
   try {
     await setDoc(doc(db, 'storeSettings', 'main'), extendedPayload, { merge: false });
   } catch (error) {
     if (isPermissionDeniedError(error) && Object.keys(extendedPayload).length > Object.keys(basePayload).length) {
+      if (typeof input.appLogoUrl === 'string' && input.appLogoUrl.trim().length > 0) {
+        throw new Error(
+          'Firestore security rules blocked saving the App Logo (appLogoUrl field). Please copy and publish the updated firestore.rules in Firebase Console -> Firestore Database -> Rules.',
+        );
+      }
       try {
         // Fallback if the user's published Firestore rules don't yet list extended optional fields;
         // coordinates are already preserved in mapEmbedQuery & mapLink.

@@ -531,19 +531,19 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
           <div className="flex items-start gap-2.5">
             <Monitor className="w-4 h-4 text-teal-700 mt-0.5 shrink-0" aria-hidden="true" />
             <div className="text-slate-600 leading-relaxed">
-              <span className="font-semibold text-slate-900">Desktop / Laptop:</span>{' '}
-              <span className="font-mono text-slate-800">1920×600 px</span> or{' '}
-              <span className="font-mono text-slate-800">1600×900 px</span> · Wide landscape (~21:9
-              / 16:9). Keep main subject centered.
+              <span className="font-semibold text-slate-900">Laptop / Desktop Banner:</span>{' '}
+              <span className="font-mono font-semibold text-slate-900">1600 × 900 px</span> (Exact{' '}
+              <span className="font-mono text-slate-800">16:9</span> Ratio). Zero cropping on
+              laptop &amp; desktop screens.
             </div>
           </div>
           <div className="flex items-start gap-2.5">
             <Smartphone className="w-4 h-4 text-teal-700 mt-0.5 shrink-0" aria-hidden="true" />
             <div className="text-slate-600 leading-relaxed">
-              <span className="font-semibold text-slate-900">Phone / Mobile:</span>{' '}
-              <span className="font-mono text-slate-800">1080×810 px</span> (4:3 exact) or{' '}
-              <span className="font-mono text-slate-800">1080×608 px</span> (16:9 compact
-              landscape).
+              <span className="font-semibold text-slate-900">Phone / Mobile Banner:</span>{' '}
+              <span className="font-mono font-semibold text-slate-900">1080 × 608 px</span> (Exact{' '}
+              <span className="font-mono text-slate-800">16:9</span> Ratio). Falls back to Desktop
+              banner if left blank.
             </div>
           </div>
         </div>
@@ -773,10 +773,11 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
                     className="flex items-center gap-1.5 text-xs font-semibold text-slate-900"
                   >
                     <Monitor className="w-3.5 h-3.5 text-teal-700" aria-hidden="true" />
-                    Desktop Banner Image *
+                    Laptop / Desktop Banner *
                   </label>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    1920×600 or 1600×900 px · Wide landscape (~21:9 / 16:9) · ~200–500 KB
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    <span className="font-mono font-semibold text-slate-800">1600 × 900 px</span>{' '}
+                    (Exact <span className="font-mono">16:9</span> Ratio) · Lightweight JPG/WebP
                   </p>
                 </div>
                 {imageForm.desktopImageUrl && (
@@ -823,12 +824,12 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
 
               {imageForm.desktopImageUrl && (
                 <div className="space-y-1">
-                  <div className="aspect-[21/8] rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                  <div className="aspect-video rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
                     <img
                       src={imageForm.desktopImageUrl}
                       alt="Desktop banner preview"
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain"
                     />
                   </div>
                   {imageForm.desktopImageUrl.startsWith('data:image/') && (
@@ -899,10 +900,12 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
                     className="flex items-center gap-1.5 text-xs font-semibold text-slate-900"
                   >
                     <Smartphone className="w-3.5 h-3.5 text-teal-700" aria-hidden="true" />
-                    Phone / Mobile Banner Image (Optional)
+                    Phone / Mobile Banner (Optional)
                   </label>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    1080×810 (4:3) or 1080×608 px (16:9) · Leave blank to reuse Desktop image
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    <span className="font-mono font-semibold text-slate-800">1080 × 608 px</span>{' '}
+                    (Exact <span className="font-mono">16:9</span> Ratio) · Leave blank to reuse
+                    Desktop
                   </p>
                 </div>
                 {imageForm.mobileImageUrl && (
@@ -949,12 +952,12 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
 
               {imageForm.mobileImageUrl && (
                 <div className="space-y-1">
-                  <div className="aspect-[4/3] max-h-40 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                  <div className="aspect-video rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
                     <img
                       src={imageForm.mobileImageUrl}
                       alt="Mobile banner preview"
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain"
                     />
                   </div>
                   {imageForm.mobileImageUrl.startsWith('data:image/') && (
@@ -1217,21 +1220,21 @@ export function BannersManager({ banners, loading, settings }: BannersManagerPro
                 >
                   <div className="flex items-center gap-4 min-w-0 flex-1">
                     <div className="flex items-center gap-2 shrink-0">
-                      <div className="w-28 sm:w-32 aspect-[16/9] rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
+                      <div className="w-28 sm:w-32 aspect-video rounded-lg overflow-hidden bg-slate-50 border border-slate-200">
                         <img
                           src={banner.desktopImageUrl || banner.mobileImageUrl}
                           alt={`Banner Slide ${idx + 1} desktop`}
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-contain"
                         />
                       </div>
                       {hasSeparateMobile && (
-                        <div className="w-14 aspect-[4/3] rounded-md overflow-hidden bg-slate-100 border border-slate-200 hidden sm:block">
+                        <div className="w-20 aspect-video rounded-md overflow-hidden bg-slate-50 border border-slate-200 hidden sm:block">
                           <img
                             src={banner.mobileImageUrl}
                             alt={`Banner Slide ${idx + 1} mobile`}
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-contain"
                           />
                         </div>
                       )}

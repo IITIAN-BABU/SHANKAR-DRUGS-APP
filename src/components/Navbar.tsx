@@ -1,19 +1,25 @@
-import { Menu, ShoppingBag, X } from 'lucide-react';
+import { Download, Menu, ShoppingBag, X } from 'lucide-react';
 import { useState } from 'react';
 import type { AppView } from '../types';
 
 interface NavbarProps {
   businessName: string;
+  appLogoUrl?: string;
   view: AppView;
   cartItemCount: number;
+  showInstallButton: boolean;
+  onInstallClick: () => void;
   onNavigateView: (nextView: AppView, sectionId?: string) => void;
   onOpenCart: () => void;
 }
 
 export function Navbar({
   businessName,
+  appLogoUrl,
   view,
   cartItemCount,
+  showInstallButton,
+  onInstallClick,
   onNavigateView,
   onOpenCart,
 }: NavbarProps) {
@@ -29,19 +35,30 @@ export function Navbar({
     onNavigateView('admin');
   };
 
+  const customLogo = appLogoUrl?.trim();
+
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-slate-200/80">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-        {/* Zone 1: Single-element Brand Wordmark */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 sm:gap-8">
+        {/* Zone 1: Brand Wordmark (with optional Admin-uploaded square App Logo) */}
         <a
           href="#top"
           onClick={(e) => {
             e.preventDefault();
             handleSectionLink('top');
           }}
-          className="font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700 rounded-sm"
+          className="inline-flex items-center gap-2.5 font-display text-lg sm:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700 rounded-sm"
         >
-          {businessName}
+          {customLogo && (
+            <img
+              src={customLogo}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="w-7 h-7 rounded-lg object-cover border border-slate-200 shrink-0 bg-white"
+            />
+          )}
+          <span>{businessName}</span>
         </a>
 
         {/* Zone 2: Clean single-line text navigation links */}
@@ -93,16 +110,30 @@ export function Navbar({
           </a>
         </nav>
 
-        {/* Zone 3: Single Primary Action */}
+        {/* Zone 3: Install App Action + Primary Order List / Storefront Action */}
         <div className="flex items-center gap-2 shrink-0">
+          {showInstallButton && (
+            <button
+              type="button"
+              onClick={onInstallClick}
+              aria-label={`Install ${businessName} App`}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 text-xs sm:text-sm font-medium text-teal-900 bg-teal-50/90 hover:bg-teal-100 border border-teal-200/90 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-teal-700 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Install App</span>
+              <span className="sm:hidden">Install</span>
+            </button>
+          )}
+
           {view === 'store' ? (
             <button
               type="button"
               onClick={onOpenCart}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 cursor-pointer"
+              className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 cursor-pointer"
             >
               <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>Order List</span>
+              <span className="hidden sm:inline">Order List</span>
+              <span className="sm:hidden">Order</span>
               {cartItemCount > 0 && (
                 <span className="font-mono tabular-nums text-teal-100">({cartItemCount})</span>
               )}
@@ -111,7 +142,7 @@ export function Navbar({
             <button
               type="button"
               onClick={() => handleSectionLink('top')}
-              className="px-4 py-2 text-sm font-medium text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 cursor-pointer"
+              className="px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 cursor-pointer"
             >
               View Storefront
             </button>
@@ -158,8 +189,21 @@ export function Navbar({
             onClick={() => handleSectionLink('location')}
             className="w-full text-left px-3 py-2.5 text-sm font-medium text-slate-700 hover:text-teal-800 hover:bg-slate-50 rounded-lg transition-colors"
           >
-            Store Location & Contact
+            Store Location &amp; Contact
           </button>
+          {showInstallButton && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onInstallClick();
+              }}
+              className="w-full text-left px-3 py-2.5 text-sm font-semibold text-teal-800 hover:bg-teal-50 rounded-lg transition-colors inline-flex items-center gap-2"
+            >
+              <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+              Install {businessName} App
+            </button>
+          )}
           <button
             type="button"
             onClick={handleAdminClick}

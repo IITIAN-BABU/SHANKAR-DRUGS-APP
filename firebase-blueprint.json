@@ -94,6 +94,11 @@
           "maxLength": 500,
           "description": "Shared banner action button link."
         },
+        "appLogoUrl": {
+          "type": "string",
+          "maxLength": 360000,
+          "description": "Optional 512x512 square PWA App Icon / Logo stored as a compressed Data URL or HTTPS image URL."
+        },
         "businessHours": {
           "type": "string",
           "maxLength": 120,

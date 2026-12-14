@@ -7,14 +7,22 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { MedicineCatalog } from './components/MedicineCatalog';
 import { Navbar } from './components/Navbar';
 import { OrderDrawer } from './components/OrderDrawer';
+import {
+  MobileInstallPromptBar,
+  OfflineIndicator,
+  PWAInstallModal,
+} from './components/PWAInstallUI';
 import { StoreLocationSection } from './components/StoreLocationSection';
 import { AdminPanel } from './components/admin/AdminPanel';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import { DEFAULT_BANNERS, DEFAULT_STORE_SETTINGS, MAX_BANNERS } from './lib/constants';
 import { auth, db } from './lib/firebase';
+import { syncDynamicPwaBranding } from './lib/pwa';
 import { sortBannersByOrder, sortMedicinesAlphabetically } from './lib/storeService';
 import type { AppView, Banner, CartItem, Medicine, StoreSettings } from './types';
 
 const CART_STORAGE_KEY = 'shankar_drugs_cart_v1';
+const INSTALL_BANNER_DISMISSED_KEY = 'shankar_drugs_pwa_bar_dismissed_v1';
 
 function getInitialView(): AppView {
   if (typeof window !== 'undefined') {
@@ -62,6 +70,17 @@ function ShankarDrugsApp() {
   const [loadingBanners, setLoadingBanners] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  // PWA install prompt & modal state
+  const { hasNativePrompt, isInstalled, isIOS, promptNativeInstall } = usePWAInstall();
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [mobileInstallDismissed, setMobileInstallDismissed] = useState<boolean>(() => {
+    try {
+      return window.sessionStorage.getItem(INSTALL_BANNER_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     const onQuotaExceeded = () => setMapsQuotaExceeded(true);
@@ -125,6 +144,7 @@ function ShankarDrugsApp() {
               typeof data.bannerCtaLabel === 'string' ? data.bannerCtaLabel : undefined,
             bannerCtaLink:
               typeof data.bannerCtaLink === 'string' ? data.bannerCtaLink : undefined,
+            appLogoUrl: typeof data.appLogoUrl === 'string' ? data.appLogoUrl : undefined,
           });
         } else {
           setSettings(DEFAULT_STORE_SETTINGS);
@@ -219,10 +239,40 @@ function ShankarDrugsApp() {
     return unsubscribe;
   }, [authReady, user]);
 
-  // Update document title dynamically if owner edits business name
+  // Update document title, favicon, apple-touch-icon, and dynamic Web App Manifest when settings change
   useEffect(() => {
     document.title = `${settings.businessName} — ${settings.tagline || 'Wholesale Medical Store'}`;
-  }, [settings.businessName, settings.tagline]);
+    void syncDynamicPwaBranding({
+      businessName: settings.businessName,
+      tagline: settings.tagline,
+      appLogoUrl: settings.appLogoUrl,
+    });
+  }, [settings.businessName, settings.tagline, settings.appLogoUrl]);
+
+  const handleInstallAppClick = useCallback(async () => {
+    if (isInstalled) return;
+    if (hasNativePrompt) {
+      const result = await promptNativeInstall();
+      if (result === 'accepted') {
+        setMobileInstallDismissed(true);
+        return;
+      }
+      if (result === 'dismissed') {
+        return;
+      }
+    }
+    // iOS Safari (or browsers where native beforeinstallprompt is unavailable): show 2-step modal
+    setInstallModalOpen(true);
+  }, [isInstalled, hasNativePrompt, promptNativeInstall]);
+
+  const handleDismissMobileInstallBar = useCallback(() => {
+    setMobileInstallDismissed(true);
+    try {
+      window.sessionStorage.setItem(INSTALL_BANNER_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   // Build active cart items from live in-stock medicines
   const cartMap = useMemo(() => {
@@ -327,8 +377,11 @@ function ShankarDrugsApp() {
 
       <Navbar
         businessName={settings.businessName}
+        appLogoUrl={settings.appLogoUrl}
         view={view}
         cartItemCount={cartTotalCount}
+        showInstallButton={!isInstalled}
+        onInstallClick={() => void handleInstallAppClick()}
         onNavigateView={handleNavigateView}
         onOpenCart={() => setCartOpen(true)}
       />
@@ -431,6 +484,24 @@ function ShankarDrugsApp() {
         onRemoveItem={handleRemoveItem}
         onClearCart={handleClearCart}
       />
+
+      <MobileInstallPromptBar
+        visible={view === 'store' && !isInstalled && !mobileInstallDismissed && !cartOpen}
+        businessName={settings.businessName}
+        appLogoUrl={settings.appLogoUrl}
+        onInstall={() => void handleInstallAppClick()}
+        onDismiss={handleDismissMobileInstallBar}
+      />
+
+      <PWAInstallModal
+        open={installModalOpen}
+        isIOS={isIOS}
+        businessName={settings.businessName}
+        appLogoUrl={settings.appLogoUrl}
+        onClose={() => setInstallModalOpen(false)}
+      />
+
+      <OfflineIndicator />
     </div>
   );
 }

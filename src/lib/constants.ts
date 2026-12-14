@@ -23,6 +23,7 @@ export const FIELD_LIMITS = {
   bannerImageUrl: 500000,
   bannerCtaLabel: 40,
   bannerCtaLink: 500,
+  appLogoUrl: 360000,
 } as const;
 
 export const PATTERNS = {
