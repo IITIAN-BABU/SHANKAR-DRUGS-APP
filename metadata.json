@@ -1,0 +1,6 @@
+{
+  "name": "Shankar Drugs",
+  "description": "Wholesale Medical Store in Patahi, Motihari, Bihar (845457). Search real-time medicine stock and send wholesale orders directly on WhatsApp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

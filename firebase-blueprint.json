@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Public storefront and owner configuration editable by the authenticated admin.",
+      "type": "object",
+      "properties": {
+        "businessName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Official wholesale medical store name."
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Short subtitle describing the wholesale business."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Store proprietor or owner name."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Street and locality address."
+        },
+        "pinCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[0-9]{4,12}$",
+          "description": "Postal PIN code."
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24,
+          "description": "Public contact phone number."
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20,
+          "pattern": "^[0-9+\\-\\s]{8,20}$",
+          "description": "WhatsApp number used for wholesale order inquiries."
+        },
+        "mapLink": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Direct Google Maps location or directions URL."
+        },
+        "mapEmbedQuery": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Location query used to render the embedded map preview."
+        },
+        "businessHours": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Operating days and store timings."
+        },
+        "orderNote": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Informational notice explaining WhatsApp order confirmation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last store settings update."
+        }
+      },
+      "required": [
+        "businessName",
+        "ownerName",
+        "address",
+        "pinCode",
+        "phoneNumber",
+        "whatsappNumber",
+        "updatedAt"
+      ]
+    },
+    "Medicine": {
+      "title": "Medicine",
+      "description": "Wholesale medicine catalog item with stock availability.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Medicine name and strength."
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Manufacturer or brand name."
+        },
+        "salt": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional salt or active composition."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Therapeutic or dosage category."
+        },
+        "packUnit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Packaging unit such as Strip, Box, Bottle, or Vial."
+        },
+        "mrp": {
+          "type": "number",
+          "description": "Optional MRP or indicative wholesale rate in INR."
+        },
+        "inStock": {
+          "type": "boolean",
+          "description": "True when Stock In, false when Stock Out."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "True when visible on the public catalog."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last modification."
+        }
+      },
+      "required": [
+        "name",
+        "brand",
+        "category",
+        "packUnit",
+        "inStock",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Promotional or important store banner supporting separate desktop and mobile images.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Short banner heading."
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 220,
+          "description": "Optional supporting announcement text."
+        },
+        "desktopImageUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Image URL or local asset path optimized for desktop viewports."
+        },
+        "mobileImageUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Image URL or local asset path optimized for mobile viewports."
+        },
+        "ctaLabel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional button label."
+        },
+        "ctaLink": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional anchor or external URL."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the banner is currently displayed on the homepage."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Display sequence order."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "title",
+        "desktopImageUrl",
+        "mobileImageUrl",
+        "active",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized admin UID registry record.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Admin email address."
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the admin who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        }
+      },
+      "required": ["email", "addedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/storeSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Singleton store and owner profile document at /storeSettings/main."
+    },
+    "/medicines/{medicineId}": {
+      "schema": { "$ref": "#/entities/Medicine" },
+      "description": "Wholesale medicine catalog entries with live Stock In / Stock Out state."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Homepage banners with separate desktop and mobile image URLs and active toggle."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized administrator UIDs for protected Admin Panel writes."
+    }
+  }
+}

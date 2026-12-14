@@ -1,0 +1,178 @@
+rules_version = '2';
+
+// Reference Firestore Security Rules for the "shankar-drugs" Firebase project.
+// Copy and publish these in Firebase Console -> Firestore Database -> Rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all unspecified paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Admin panel uses Firebase Email/Password Authentication (no public signup)
+    function isAdmin() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    function isValidStoreSettings(data) {
+      return data.keys().hasAll([
+          'businessName',
+          'ownerName',
+          'address',
+          'pinCode',
+          'phoneNumber',
+          'whatsappNumber',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'businessName',
+          'tagline',
+          'ownerName',
+          'address',
+          'pinCode',
+          'phoneNumber',
+          'whatsappNumber',
+          'mapLink',
+          'mapEmbedQuery',
+          'businessHours',
+          'orderNote',
+          'updatedAt'
+        ]) &&
+        data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120 &&
+        (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 160)) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120 &&
+        data.address is string && data.address.size() >= 1 && data.address.size() <= 240 &&
+        data.pinCode is string && data.pinCode.size() >= 4 && data.pinCode.size() <= 12 && data.pinCode.matches('^[0-9]{4,12}$') &&
+        data.phoneNumber is string && data.phoneNumber.size() >= 7 && data.phoneNumber.size() <= 24 &&
+        data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 20 && data.whatsappNumber.matches('^[0-9+\\-\\s]{8,20}$') &&
+        (!('mapLink' in data) || (data.mapLink is string && data.mapLink.size() <= 500)) &&
+        (!('mapEmbedQuery' in data) || (data.mapEmbedQuery is string && data.mapEmbedQuery.size() <= 240)) &&
+        (!('businessHours' in data) || (data.businessHours is string && data.businessHours.size() <= 120)) &&
+        (!('orderNote' in data) || (data.orderNote is string && data.orderNote.size() <= 300)) &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidMedicine(data) {
+      return data.keys().hasAll([
+          'name',
+          'brand',
+          'category',
+          'packUnit',
+          'inStock',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name',
+          'brand',
+          'salt',
+          'category',
+          'packUnit',
+          'mrp',
+          'inStock',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 100 &&
+        (!('salt' in data) || (data.salt is string && data.salt.size() <= 200)) &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.packUnit is string && data.packUnit.size() >= 1 && data.packUnit.size() <= 40 &&
+        (!('mrp' in data) || (data.mrp is number && data.mrp >= 0 && data.mrp <= 1000000)) &&
+        data.inStock is bool &&
+        data.isPublic is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidBanner(data) {
+      return data.keys().hasAll([
+          'title',
+          'desktopImageUrl',
+          'mobileImageUrl',
+          'active',
+          'sortOrder',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title',
+          'subtitle',
+          'desktopImageUrl',
+          'mobileImageUrl',
+          'ctaLabel',
+          'ctaLink',
+          'active',
+          'sortOrder',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 220)) &&
+        data.desktopImageUrl is string && data.desktopImageUrl.size() <= 1000 &&
+        data.mobileImageUrl is string && data.mobileImageUrl.size() <= 1000 &&
+        (!('ctaLabel' in data) || (data.ctaLabel is string && data.ctaLabel.size() <= 40)) &&
+        (!('ctaLink' in data) || (data.ctaLink is string && data.ctaLink.size() <= 500)) &&
+        data.active is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 999 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    // 1. Store & Owner Settings (/storeSettings/main)
+    match /storeSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'main';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        isValidId(settingId) &&
+        settingId == 'main' &&
+        isValidStoreSettings(incoming());
+      allow delete: if false;
+    }
+
+    // 2. Medicines Catalog (/medicines/{medicineId})
+    match /medicines/{medicineId} {
+      allow get: if isValidId(medicineId) && (existing().isPublic == true || isAdmin());
+      allow list: if existing().isPublic == true || isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(medicineId) &&
+        isValidMedicine(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(medicineId) &&
+        isValidMedicine(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(medicineId);
+    }
+
+    // 3. Homepage Banners (/banners/{bannerId})
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(bannerId) &&
+        isValidBanner(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(bannerId) &&
+        isValidBanner(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(bannerId);
+    }
+  }
+}
