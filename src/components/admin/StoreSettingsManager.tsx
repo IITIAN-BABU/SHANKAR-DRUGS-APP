@@ -521,7 +521,7 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
 
         <div>
           <label htmlFor="set-phone" className="block text-xs font-medium text-slate-700 mb-1">
-            Contact Phone Number *
+            Calling Phone Number (Call Now Button) *
           </label>
           <input
             id="set-phone"
@@ -533,6 +533,9 @@ export function StoreSettingsManager({ settings }: StoreSettingsManagerProps) {
             placeholder="+91 98350 00000"
             className="w-full h-10 px-3 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-600"
           />
+          <p className="text-[11px] text-slate-500 mt-1">
+            Used for direct one-tap calling from the top header &amp; store contact card.
+          </p>
         </div>
 
         <div>

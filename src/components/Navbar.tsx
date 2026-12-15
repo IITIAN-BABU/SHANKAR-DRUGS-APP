@@ -1,7 +1,7 @@
-import { Download, Menu, ShoppingBag, X } from 'lucide-react';
+import { Download, Menu, Phone, ShoppingBag, X } from 'lucide-react';
 import { useState } from 'react';
 import { FIELD_LIMITS } from '../lib/constants';
-import { sanitizeImageUrl } from '../lib/sanitize';
+import { sanitizeImageUrl, sanitizeSafeTelHref } from '../lib/sanitize';
 import type { AppView, StoreSettings } from '../types';
 import { ShareStoreActions } from './ShareStoreActions';
 
@@ -41,6 +41,9 @@ export function Navbar({
   };
 
   const customLogo = sanitizeImageUrl(appLogoUrl, FIELD_LIMITS.appLogoUrl);
+  const callHref =
+    sanitizeSafeTelHref(settings.phoneNumber) ||
+    sanitizeSafeTelHref(settings.whatsappNumber);
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-slate-200/80">
@@ -113,6 +116,18 @@ export function Navbar({
           >
             Admin
           </a>
+          {callHref && (
+            <a
+              href={callHref}
+              title={`Call ${businessName} (${settings.phoneNumber || settings.whatsappNumber})`}
+              aria-label={`Call ${businessName} now`}
+              className="inline-flex items-center gap-1.5 px-2.5 lg:px-3 h-8 text-xs lg:text-sm font-semibold text-teal-800 bg-teal-50/90 hover:bg-teal-100 border border-teal-200/80 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            >
+              <Phone className="w-3.5 h-3.5 text-teal-700 shrink-0" aria-hidden="true" />
+              <span className="hidden lg:inline">Call Now</span>
+              <span className="lg:hidden">Call</span>
+            </a>
+          )}
         </nav>
 
         {/* Zone 3: Unified [Install App | Share | Copy] Utility Group + Order List Action */}
@@ -178,6 +193,18 @@ export function Navbar({
             </button>
           )}
 
+          {callHref && (
+            <a
+              href={callHref}
+              title={`Call ${businessName}`}
+              aria-label={`Call ${businessName} now`}
+              className="md:hidden inline-flex items-center justify-center gap-1 w-9 sm:w-auto sm:px-2.5 h-9 text-xs font-semibold text-teal-800 bg-teal-50/90 hover:bg-teal-100 border border-teal-200/80 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            >
+              <Phone className="w-4 h-4 text-teal-700 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Call</span>
+            </a>
+          )}
+
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
@@ -234,17 +261,29 @@ export function Navbar({
               Install {businessName} App
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleAdminClick}
-            className={`w-full text-left px-3 py-2.5 text-sm font-medium rounded-lg transition-colors ${
-              view === 'admin'
-                ? 'text-teal-800 bg-teal-50/70 font-semibold'
-                : 'text-slate-700 hover:text-teal-800 hover:bg-slate-50'
-            }`}
-          >
-            Owner Admin Panel
-          </button>
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={handleAdminClick}
+              className={`w-full text-center px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                view === 'admin'
+                  ? 'text-teal-800 bg-teal-50/70 border-teal-200'
+                  : 'text-slate-700 bg-slate-50 hover:text-teal-800 hover:bg-slate-100 border-slate-200'
+              }`}
+            >
+              Admin Panel
+            </button>
+            {callHref && (
+              <a
+                href={callHref}
+                onClick={() => setMobileMenuOpen(false)}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-teal-900 bg-teal-50 hover:bg-teal-100 border border-teal-200/80 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Phone className="w-3.5 h-3.5 text-teal-700 shrink-0" aria-hidden="true" />
+                Call Now
+              </a>
+            )}
+          </div>
           {view === 'store' && <ShareStoreActions settings={settings} variant="drawer" />}
         </nav>
       )}
